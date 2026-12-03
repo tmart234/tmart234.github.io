@@ -4,17 +4,21 @@ title: Threat Modeling Generation Taxonomy
 description: "All threat modeling methods abstract reality; what differs is the entry point. A taxonomy of how generation methods produce threats."
 tags: [threat-modeling]
 mermaid: true
+last_modified_at: 2026-12-02
 ---
 
-All threat modeling methods define abstractions of reality; what differs is the entry point.
+All threat modeling methods abstract reality; what differs is where you start.
 
-***"All models are wrong, some are more useful" - George E. P. Box***
+*"All models are wrong, but some are useful."* -- George E. P. Box
 
-In the threat modeling context, threats lead to potential (or unconfirmed) vulnerabilities ("a threat exploits a vulnerability"). The risk is not yet confirmed on our system, but rather in the wild. In other words: the output of threat modeling is a set of hypothesized attack scenarios that haven't been validated against a theoretical implementation yet.
+In threat modeling, the output isn't a list of confirmed bugs -- it's a set of hypothesized attack scenarios pointing at potential weaknesses that haven't been validated against the actual implementation yet. And when people talk about "X-centric" threat modeling, they're really naming the **input** they enumerate and invert to generate those threats.
 
-When we say "centric", we are speaking to what is used as **input** to generate outputs (threats).
+A lot of the literature splits that into four high-level buckets:
 
 ![Threat modelling approach]({{ site.baseurl }}/public/threat-model-centric.JPG)
+*Conventional four-bucket view from [Tatam et al. (2021), Figure 2](https://pmc.ncbi.nlm.nih.gov/articles/PMC7814160/).*
+
+That works at 30,000 feet, but in practice it blurs structural flows with temporal workflows, leaves out user stories, and doesn't separate *generating* threats from *validating* or *enriching* them. Here's how I break down the generation pipeline across Adam Shostack's first two questions (**Q1: What are we working on?** and **Q2: What can go wrong?**):
 
 ## The Taxonomy
 
@@ -35,7 +39,7 @@ graph LR
             end
 
             U["User-Needs-Centric<br>---<br>Feature to abuse inversion<br>User story threats<br>Feature-complete coverage"]
-            ATK["Attacker-Centric<br>---<br>Threat actor profiles<br>Attack trees, PnG<br>(Domain-dependent)"]
+            ATK["Attacker-Centric<br>---<br>Threat actor profiles<br>Attack trees, Persona non Grata<br>(Domain-dependent)"]
         end
 
         subgraph generation["Threat Generation (the inversion)"]
@@ -73,40 +77,45 @@ graph LR
         T2["Reconciled Threat<br>Inventory"]
     end
 
+    subgraph enrichment["Downstream Enrichment (not generation)"]
+        direction TB
+        E["Threat Enrichment<br>---<br>CAPEC, CWE, ATT&amp;CK,<br>CVSS, STRIDE tags"]
+    end
+
+    T2 --> E
+
 </div>
 {% endraw %}
 
 ## A Note on STRIDE and the Four Questions
 
-STRIDE can be used for both **generation** (as a methodology) and/or for **categorization** of threats depending on the centric method chosen. Make the distinction on how you're using it!
+STRIDE trips teams up because it wears two hats: you can use it to **generate** threats (walking a DFD and asking what can be spoofed or tampered with) or to **enrich** threats you already found (tagging them into six buckets for reporting). Know which one you're doing -- calling a tagging pass "threat generation" is how teams end up sorting ten obvious threats instead of finding the eleventh.
 
-Shostack himself explained that the [four questions are not a specific methodology, but a foundation for a practical approach to threat modeling](https://threatmodel.buzzsprout.com/2152378/episodes/12826352-the-four-question-framework-with-adam-shostack).
-
-These model-centric methods address both "what are we working on" and "what could go wrong."
+As Shostack himself explained, the [four questions are not a specific methodology, but a foundation for a practical approach to threat modeling](https://threatmodel.buzzsprout.com/2152378/episodes/12826352-the-four-question-framework-with-adam-shostack). The five input-centric methods below are different ways to answer Q1 (*"what are we working on?"*) and Q2 (*"what can go wrong?"*).
 
 ## Asset-Centric
 
 **To Start:** Enumerate crown jewel assets and work backwards to threats per STRIDE.
 
-**Pros:** FAIR-style thinking. Translates well to DFD elements (processes, data stores). Impact-anchored. STRIDE-per-element.
+**Pros:** FAIR-style thinking (impact/loss-first). Impact-anchored, and once you map those assets onto DFD elements (processes, data stores), it translates cleanly to STRIDE-per-element.
 
 **Cons:** Threat coverage is bounded by asset inventory. People and organizations are notoriously bad at asset inventory.
 
-## Flow-Centric
+## Flow-Centric (Spatial)
 
-**To Start:** Enumerate data, ask "how does the data move?" and draw the process/flow. Then draw the connecting DFD elements. Then enumerate elements with STRIDE.
+**To Start:** Enumerate data, ask "how does the data move?", draw the connecting DFD elements and trust boundaries, then walk each boundary with STRIDE.
 
-**Pros:** STRIDE-per-interaction. Wide coverage.
+**Pros:** Maps cleanly to STRIDE-per-interaction and gives wide structural coverage across interfaces.
 
-**Cons:** Doesn't focus on emergent behavior. Flattens time to one flow.
+**Cons:** Flattens time into a single static snapshot, so it misses emergent or sequence-dependent failures.
 
-## Process-Centric
+## Process-Centric (Temporal)
 
-**To Start:** Enumerate operational workflows and identify how an attacker would exploit that.
+**To Start:** Walk operational workflows step by step (boot chains, provisioning, CI/CD, clinical or maintenance workflows) and ask what breaks *between* states.
 
-**Pros:** Threats are temporal and not structural (like flow-centric).
+**Pros:** Catches temporal and ordering bugs that a static DFD hides -- think TOCTOU gaps, skipped verification steps, or state transitions that only fail when two steps happen out of order.
 
-**Cons:** Dependent on process documentation or someone with process knowledge. May miss processes.
+**Cons:** Only as good as your process documentation or the person in the room who actually knows how the workflow runs. Undocumented side processes get missed.
 
 ## User-Needs-Centric
 
@@ -118,28 +127,31 @@ These model-centric methods address both "what are we working on" and "what coul
 
 ## Attacker-Centric
 
-Attack trees are goal/adversary-centric: they answer *how* an attacker would actually realize a threat, not so much *what* threats exist. This approach works best when paired with high-priority threats.
+Attack trees are goal/adversary-centric: they answer *how* an attacker would actually realize a threat, not so much *what* threats exist. This approach works best when paired with high-priority threats (I've written more about [why starting from attackers usually backfires]({% post_url 2026-04-05-pasta-attack-trees-and-infrastructure %}) for most teams).
 
-**To Start:** Characterize your attacker's capabilities (e.g. APT28). From there, enumerate possible threats/attacks from their techniques, tactics, and procedures (TTPs).
+**To Start:** Characterize your attacker's capabilities (e.g. APT28). From there, enumerate possible threats/attacks from their tactics, techniques, and procedures (TTPs).
 
-**Pros:** Sophisticated security with layered detection.
+**Pros:** Maps cleanly to real adversary kill chains and layered detection engineering.
 
 **Cons:** Need enemies known, prioritized, and their capabilities assessed (e.g. TTPs).
 
 ## Code-Centric (Validation Layer Only)
 
-*Note: This is a validation layer only, not a generative method. This is NOT "model-based" but implementation-based (non-theoretical). It doesn't replace the other methods; rather, it's the ground truth. Therefore, it can only validate or break all previous model-based assumptions or threat inventory.*
+*Note: This is a validation layer only, not a generative method. It isn't model-based -- it's implementation-based ground truth. It doesn't replace the methods above; it validates or breaks your model-based assumptions and threat inventory.*
 
-**To Start:** Use code reviews (including LLMs) to extract assumptions, not as a vulnerability hunt.
+**To Start:** Run code reviews (including LLMs) to extract **assumptions**, not as a vulnerability hunt. Ask what the code silently trusts -- e.g., the DFD assumed the API gateway enforces auth, while the handler trusts an internal header without verifying origin. That gap is an assumption delta.
 
 **Pros:** The only approach grounded in what actually exists. Maps best to CWEs. Can reveal things nobody documented (assets, processes, abuse cases).
 
 **Cons:** Bottom-up -- produces findings, not a coherent threat narrative. Needs a model-layer lens for full context.
 
-## Threat Output Characterization
+## What Isn't a Generation Method
 
-CAPEC (design-level), CWE (code-level), ATT&CK (post-deployment/detection), CVSS, and even STRIDE are characterization layers of outputs, not input-centric threat generation methods.
+Once you split threat modeling into **inputs → generation → validation → enrichment**, two debates that waste a lot of time collapse on their own.
 
-## Supply Chain and Deployment
+**Threat enrichment (downstream, not generation).** CAPEC (how an attack is executed), CWE (underlying design or code weaknesses), CVSS (severity scoring), and STRIDE-as-tags are *enrichment* layers -- they add structure, mapping, and traceability to threats you already generated. ATT&CK can pull double duty (feeding an attacker-centric pass upfront, or mapping detections downstream), but slapping a CWE or ATT&CK ID onto a spreadsheet row isn't threat generation.
 
-These aren't threats that need their own category; they're inputs to the previous methods that people just forget to enumerate. An Artifactory server is an asset -- you'd threat model it asset-centric. A CI/CD pipeline is a process. The gap isn't methodological -- it's an inventory problem.
+**Supply chain and deployment (missing inputs, not a new method).** These don't need their own category; they're just inputs to the methods above that teams forget to enumerate. An Artifactory server is an asset -- model it asset-centric. A CI/CD pipeline is a workflow -- model it process-centric. The gap isn't methodological -- it's an inventory problem.
+
+The next time someone pitches a new "X-centric" method or framework, run it through one filter: is it a new **generative input**, a **validation check**, **downstream enrichment**, or just an asset or process you forgot to put on the whiteboard? Most of the time, it's one of the last two.
+

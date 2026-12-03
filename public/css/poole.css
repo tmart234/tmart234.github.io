@@ -78,6 +78,9 @@ a:hover,
 a:focus {
   text-decoration: underline;
 }
+.post a {
+  overflow-wrap: anywhere;
+}
 
 /* Headings */
 h1, h2, h3, h4, h5, h6 {
@@ -153,36 +156,40 @@ pre {
   font-family: "JetBrains Mono", Menlo, Monaco, "Courier New", monospace;
 }
 code {
-  padding: .25em .5em;
+  padding: .2em .4em;
   font-size: 85%;
   color: #bf616a;
   background-color: #f9f9f9;
   border-radius: 3px;
+  overflow-wrap: break-word;
 }
 pre {
   display: block;
   margin-top: 0;
   margin-bottom: 1rem;
-  padding: 1rem;
-  font-size: .8rem;
-  line-height: 1.4;
+  padding: .85rem 1rem;
+  font-size: .78rem;
+  line-height: 1.45;
   white-space: pre;
-  white-space: pre-wrap;
-  word-break: break-all;
-  word-wrap: break-word;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   background-color: #f9f9f9;
+  border-radius: 4px;
 }
 pre code {
   padding: 0;
   font-size: 100%;
   color: inherit;
   background-color: transparent;
+  overflow-wrap: normal;
 }
 
 /* Pygments via Jekyll */
 .highlight {
   margin-bottom: 1rem;
   border-radius: 4px;
+  overflow-x: auto;
+  max-width: 100%;
 }
 .highlight pre {
   margin-bottom: 0;
@@ -236,19 +243,35 @@ img {
 
 /* Tables */
 table {
-  margin-bottom: 1rem;
+  margin-bottom: 1.25rem;
   width: 100%;
   border: 1px solid #e5e5e5;
   border-collapse: collapse;
+  font-size: 0.85rem;
+  line-height: 1.45;
 }
 td,
 th {
-  padding: .25rem .5rem;
+  padding: .45rem .6rem;
   border: 1px solid #e5e5e5;
+  text-align: left;
+  vertical-align: top;
+}
+thead th {
+  background-color: #f2f2f2;
+  font-weight: 600;
 }
 tbody tr:nth-child(odd) td,
 tbody tr:nth-child(odd) th {
   background-color: #f9f9f9;
+}
+@media (max-width: 48em) {
+  table {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
+  }
 }
 
 

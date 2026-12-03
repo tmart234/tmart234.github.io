@@ -34,8 +34,9 @@
     mermaid.initialize({ startOnLoad: true, theme: 'default', securityLevel: 'loose' });
   </script>
   <style>
-    .mermaid { overflow-x: auto; max-width: 100%; }
-    .mermaid svg { max-width: none; }
+    .mermaid { overflow-x: auto; max-width: 100%; margin: 1.25rem 0; text-align: center; -webkit-overflow-scrolling: touch; }
+    .mermaid svg { max-width: none; height: auto; }
+    .mermaid svg[aria-roledescription="sequence"] { max-width: 100%; height: auto; }
   </style>
   {% endif %}
 </head>

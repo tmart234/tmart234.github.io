@@ -1,119 +1,109 @@
 ---
 layout: post
 title: "DICOM Security 101: Network Security with Nmap"
-description: "DICOM Security 101: network-level attack surface, what Nmap's DICOM scripts actually do, and a walkthrough of my fingerprinting PR."
+description: "How DICOM's A-ASSOCIATE handshake exposes auth gaps, software stacks, and attack surface -- and how to map it with Nmap."
 tags: [dicom, medical-devices, nmap]
 mermaid: true
+last_modified_at: 2026-12-02
 ---
 
-The A-ASSOCIATE-AC packet (the accept response in DICOM's session-setup handshake) leaks vendor, version, and accepted capabilities. Nmap doesn't parse them. Most people don't know Nmap supports DICOM at all: the NSE library has shipped DICOM scripts since 2019 and they leave bytes on the table.
+When you scan a hospital network and see port `104` or `4242` open, Nmap's default script sends one DICOM handshake packet, sees a response, and prints `DICOM Service Provider discovered!`. Most pentesters move on.
 
-This is network protocol only. DICOM file security stuff is in the [102]({% post_url 2026-04-16-dicom-file-format-security %}).
+Here's the question worth asking first: what else was sitting inside that exact response packet?
 
-## The Wire: Ports, Services, and Auth
+The `A-ASSOCIATE-AC` (the accept packet in DICOM's session handshake) already tells you who wrote the DICOM stack, often down to the version, and -- if you ask the right way -- every clinical service and file parser the server is willing to expose. No exploit, no patient queries, and no extra noise on brittle medical gear.
 
-DICOM nodes act as Service Class Users (SCUs) and Service Class Providers (SCPs): client and server, basically. The same physical box often plays both roles in different sessions. A CT is an SCU when it pushes a study and an SCP when a viewer queries it.
+This post is about the network protocol and how to read it with Nmap. DICOM file-format attacks live in [DICOM Security 102]({% post_url 2026-04-16-dicom-file-format-security %}).
 
-Two of them set up an A-ASSOCIATE before any DIMSE (DICOM Message Service Element) message moves. A-ASSOCIATE is a TCP-level handshake that negotiates which operations the session will allow. Everything in this post happens in or right after that handshake.
+## How a DICOM Conversation Actually Starts
 
-| Service | Port(s) | Transport | Auth in practice |
+Before any patient record or CT slice moves across a network, two DICOM peers have to agree on ground rules. DICOM calls the client an **SCU** (Service Class User) and the server an **SCP** (Service Class Provider). The same physical box routinely plays both roles -- a CT scanner acts as an SCU when pushing images to a PACS (Picture Archiving and Communication System), and as an SCP when a workstation queries it.
+
+Every classic DICOM session starts with a TCP handshake followed by an **`A-ASSOCIATE`** negotiation. Everything interesting in this post happens inside that handshake.
+
+| Flavor | Common Port(s) | Transport | What you actually find |
 | --- | --- | --- | --- |
-| Classic DICOM | 104, 11112 | Raw TCP | Called AET string; no identity proof |
-| DICOM over TLS | 2762 | TLS | Mutual cert + AET; rare, intra-hospital only |
-| DICOMweb | 80, 443 | HTTPS | OAuth/bearer on paper; vendor defaults or none in deployment |
+| Classic DICOM (DIMSE) | `104`, `11112`, `4242` | Raw TCP | Plaintext AE Title string; no real identity proof |
+| DICOM over TLS | `2762` (often `104`/`11112`) | TLS | Mutual cert + AE Title on paper; rare, mostly intra-hospital |
+| DICOMweb (PS3.18) | `80`, `443`, `8042` | HTTP(S) | OAuth/bearer on paper; often default creds or unauthenticated REST |
 
-DICOMweb's HTTPS envelope is supposed to fix the auth model. In practice the API behind it ships with vendor default credentials or none, and the attack surface collapses into "under-configured REST API with PHI behind it." DICOMweb is out of scope for this post; the lack of Nmap coverage is in the gaps list at the end.
+Once an association is accepted, the peers speak **DIMSE** (DICOM Message Service Element). So what can you actually ask a DICOM server to do once you're in?
 
-### DIMSE Services
+DIMSE splits into two families. Most pentesters only ever look at the first:
 
-After association, DIMSE splits into two families. **C-services** (Composite) act on clinical objects themselves: store, find, get, move. This is the data plane, where PHI lives and where nearly all pentest and threat-model attention goes. **N-services** (Normalized) are workflow-state verbs that move a procedure between lifecycle states like IN PROGRESS and COMPLETED, e.g. MPPS (Modality Performed Procedure Step), storage-commitment results, print jobs.
+- **C-services (Composite):** The data plane, where PHI and images live.
+  - `C-ECHO`: protocol ping over an open association.
+  - `C-STORE`: upload a DICOM object. This is your entry point for file-format fuzzing (and DICOMweb's `STOW-RS` is the HTTP equivalent).
+  - `C-FIND`: query patient lists, studies, series, or the Modality Worklist. Fast check for PHI exposure and scoping.
+  - `C-GET`: pull DICOM objects back over the *current* association.
+  - `C-MOVE`: ask the server to open a *new* outbound `A-ASSOCIATE` to a destination AE Title and `C-STORE` the objects there.
+- **N-services (Normalized):** Workflow-state verbs (`N-CREATE`, `N-SET`, `N-ACTION`, `N-EVENT-REPORT`, `N-GET`) that move clinical procedures through lifecycle states -- things like MPPS (Modality Performed Procedure Step), Storage Commitment receipts, and Print jobs.
 
-N-services get far less scrutiny. Once a peer is associated there's no per-verb auth, so an `N-SET` that flips an MPPS to COMPLETED or a forged storage-commitment `N-EVENT-REPORT` lands with the same trust as a `C-STORE`. No pixels touched, no hash mismatch, just corrupted workflow. The ones you need to know:
+Why do N-services matter if there are no pixels in them? Because once an association is open, DICOM has **no per-verb authentication**. An `N-SET` flipping a procedure to `COMPLETED` or a forged Storage Commitment `N-EVENT-REPORT` lands with the exact same trust as a `C-STORE`. No image changes, no hash breaks -- just silently corrupted clinical workflow. Threat models routinely skip them because nobody thinks to look past `C-FIND` and `C-STORE`.
 
-| Service | Why a pentester cares |
-| --- | --- |
-| `C-ECHO` | Protocol ping. Sent over an established A-ASSOCIATE. |
-| `C-STORE` | Upload DICOM objects to the peer. Entry point for file-format fuzzing. DICOMweb's `STOW-RS` is the modern equivalent ingress, inheriting the REST-API failure modes from above. |
-| `C-FIND` | Query: patient lists, studies, series, Modality Worklist. PHI exposure or authorization-scoping check. |
-| `C-MOVE` | Client names a destination AE Title (Application Entity Title); server opens a new A-ASSOCIATE there and C-STOREs the objects to it. SSRF-adjacent pivot primitive. |
-| `C-GET` | Server returns objects over the current association: no second outbound connection, so not a pivot. Try when `C-MOVE` is blocked. |
-| **N-services** (`N-CREATE`, `N-SET`, `N-ACTION`, `N-EVENT-REPORT`, `N-GET`) | Workflow/event verbs: MPPS state, Storage Commitment receipts, Print. No pixel data, so audit rules and threat models routinely skip them. |
+## Wait: Who Checks If You're Allowed to Ask?
 
-## Auth in DICOM
+If one association unlocks queries, uploads, and workflow changes, what stops any host on the network from talking to a PACS?
 
-An AE Title is a plain string in a packet header. Trend Micro's late-2025 scan of 3,627 internet-exposed DICOM servers found 99.56% accept `ANY-SCP` (the wildcard AET meaning "any caller") as a valid peer [[5]](#references). The auth model's defaults are the deployed defaults.
+In classic DICOM, the default gate is an **AE Title** (Application Entity Title) -- a plain 16-byte string sent in the `A-ASSOCIATE-RQ` header. There is no password, no token, and no cryptographic proof attached to it.
 
-Classic DICOM ties no identity to that string. A-ASSOCIATE layers two authorization controls on top of it, neither of which proves who you are: the server decides whether the peer can connect, and what operations the association can use. When the server accepts `ANY-SCP`, both controls collapse into the second.
+Think about what happens when that's your only access control and vendors ship it wide open. Trend Micro's late-2025 Shodan scan of 3,627 internet-exposed DICOM servers found **99.56%** accepted `ANY-SCP` (the wildcard AET meaning "any caller") [[5]](#references). The insecure default is the deployed default.
 
-| Control | What it authorizes | Granularity | Typical failure |
-| --- | --- | --- | --- |
-| Called AE Title | Whether you can ask — is the association accepted at all | Per-AET (one device may register several) | ANY-SCP wildcard accepts any caller |
-| Abstract Syntax / SOP Class UID | *What you can ask*: which operation classes the association can use (Storage, Query/Retrieve, Modality Worklist, MPPS, Print) | Per-operation-class | Storage accepted when the role only needs Query |
+Under the hood, `A-ASSOCIATE` enforces two separate gates:
 
-C-MOVE turns the AET-vs-identity gap into a primitive. The destination AE Title in a C-MOVE-RQ is a name the server looks up in its own table (AET to IP:port), then opens a new outbound connection to wherever that entry points. Name an AE Title the PACS (Picture Archiving and Communication System) already trusts and it will ship PHI to wherever that entry maps.
+| Gate | Question it answers | Typical failure |
+| --- | --- | --- |
+| **Called AE Title** | *Can you talk to me?* | `ANY-SCP` wildcard accepts every caller |
+| **Abstract Syntax / SOP Class UID** | *What operations will I accept from you?* | `C-STORE` or `C-MOVE` left open on a role that only needs `C-FIND` |
 
-The C-MOVE pivot assumes the attacker is knowledgeable about other DICOM systems in the environment. But Greenbone's 2019 audit found a single PACS holding 1.23 million studies with SSNs records and an archive of US Army hospital data with patient identifiers. No exploit needed, just a DICOM viewer pointed at a public IP address [[6]](#references). TridentUSA passed an HHS Security Rule audit in March 2019 while its 187 servers sat indexable on Shodan.
+When a server accepts `ANY-SCP`, the first gate vanishes, leaving only the second.
 
-One physical device typically registers several AETs (Storage, Storage Commitment, Modality Worklist, Print), each scoped separately in the PACS config. Naming conventions like `MR_ER_3` or `WORKLIST_PROD` are predictable enough that wordlists work, which is why `dicom-brute` exists.
+### Why `C-MOVE` vs. `C-GET` Matters
 
-One IP, many AETs. A 2004 AAPM physics report walking through DICOM connectivity at a real site notes a single CT advertising one AET as a Storage SCU and a different AET (`PR-ct5_SCU`) as a Print SCU [[4]](#references). That's the rule. So an AET wordlist hit isn't telling you the device's name; it's telling you one of the device's roles. Run `dicom-enum` against each hit and the capability map will differ per AET.
+Pause on `C-MOVE` for a second, because people often misunderstand how the attack actually works. In a `C-MOVE-RQ`, you don't hand the PACS an IP address -- you hand it a destination AE Title. The PACS looks that name up in its own `AET -> IP:port` table and opens a new outbound `C-STORE` there. If you've landed on a registered workstation (or can claim its address), naming its AET makes the PACS ship PHI straight to you; even without that, `C-MOVE` lets you force outbound connections toward trusted internal peers.
 
-For network authentication, DICOM supports two mechanisms:
+And that assumes you even need a pivot. When `C-GET` or open `C-FIND` is allowed, you pull data straight back over your own connection. Greenbone's 2019 audit found a single exposed PACS holding 1.23 million studies with SSNs alongside an archive of US Army hospital data -- no exploit required, just a DICOM viewer pointed at a public IP [[6]](#references). TridentUSA passed an HHS HIPAA Security Rule audit in March 2019 while its affiliate MobileXUSA sat among 187 unprotected U.S. PACS servers exposed online.
 
-- **DICOM TLS**: authenticates the transport peer. Mutual-auth capable.
-- **User Identity Negotiation**: authenticates the user. [DICOM PS3.7 §D.3.3.7](https://dicom.nema.org/medical/dicom/current/output/html/part07.html) defines a User Identity sub-item (Type `0x58`) that rides inside the A-ASSOCIATE-RQ and supports one of:
-    - username only
-    - username + passcode
-    - Kerberos service ticket
-    - SAML assertion
-    - JSON Web Token (JWT)
+Even when a site *does* turn off `ANY-SCP`, one physical box typically registers multiple AE Titles -- one for Storage, one for Worklist, another for Print -- each with different permissions. A 2004 AAPM site walkthrough notes a single CT advertising one AET as a Storage SCU and a separate one (`PR-ct5_SCU`) for Print [[4]](#references). Naming patterns like `MR_ER_3` or `WORKLIST_PROD` are predictable enough that wordlists work. The key takeaway: a wordlist hit doesn't just give you a device's name -- it gives you **one of its roles**. Enumerate each valid AET separately, because their allowed services won't match.
 
-### User Identity Negotiation
+### Doesn't the Spec Have Real Auth and TLS?
 
-The catch: **a credential rejection isn't distinguishable by Reason code.** [PS3.7 §D.3.3.7.3](https://dicom.nema.org/medical/dicom/current/output/chtml/part07/sect_D.3.3.7.3.html) puts the signal in the Source byte alone — Source=`2` (service-provider) for a credential miss, Source=`1` (service-user) for an AE Title miss — and reuses Reason=`1` "no-reason-given" for both. There is no distinct Reason value for credential failure, which is why every stack flattens the two cases differently in practice. The pentester-side decode is in [What the Reject Tells You](#what-the-reject-tells-you) below.
+Yes -- and seeing how they fail in practice explains why classic DICOM recon still works so well.
 
-None of this is authentication. It's a guest list with no bouncer. When a forged storage-commitment `N-EVENT-REPORT` lands at 3 a.m., the on-call biomed sees a workflow-state anomaly on a Tuesday morning ticket, not an authentication failure: the protocol never thought to call it one.
+**User Identity Negotiation ([PS3.7 §D.3.3.7](https://dicom.nema.org/medical/dicom/current/output/html/part07.html))** adds a sub-item (Type `0x58`) inside `A-ASSOCIATE-RQ` that can carry a username, username + passcode, Kerberos ticket, SAML assertion, or JWT. The catch sits in [PS3.7 §D.3.3.7.3](https://dicom.nema.org/medical/dicom/current/output/chtml/part07/sect_D.3.3.7.3.html): if credentials fail, the server sends `A-ASSOCIATE-RJ` with `Result=1` (rejected-permanent), `Source=2` (service-provider), and `Reason=1` (`no-reason-given`). There is no dedicated "bad credentials" Reason code. Spec-compliant stacks separate an AET miss (`Source=1`) from a credential miss (`Source=2`) in that single Source byte, while plenty of real stacks flatten both into `1/1/1`.
 
-### TLS: Specified, Inconsistently Deployed
+**DICOM TLS ([PS3.15](https://dicom.nema.org/medical/dicom/current/output/html/part15.html))** defines solid TLS profiles with mutual authentication. The spec isn't the problem; deployment is. There is no `STARTTLS` upgrade in `A-ASSOCIATE` -- a port speaks either cleartext or TLS, and you find out by probing. In Trend Micro's 2025 scan, only **0.14%** of exposed servers (5 out of 3,627) listened on the designated DICOM TLS port `2762` [[5]](#references).
 
-[PS3.15](https://dicom.nema.org/medical/dicom/current/output/html/part15.html) defines TLS profiles with mutual auth. The spec is fine. The deployments are not.
+When encryption *does* show up in hospitals, it usually takes one of three workarounds instead of real mutual DICOM TLS:
+1. **DICOMweb behind HTTPS** (cloud imaging APIs and modern gateways) -- transport is encrypted, but misconfigured REST auth still exposes PHI.
+2. **Site-to-site VPN with plaintext DIMSE inside** -- the tunnel is encrypted; the DICOM hop inside is wide open.
+3. **Server-auth TLS (or flat-CA mTLS)** -- either the AE Title still stands in for client identity, or every modality shares a hospital-wide CA with no certificate revocation and self-signed vendor defaults.
 
-There's no STARTTLS-style upgrade in A-ASSOCIATE and no in-band signal that a peer requires TLS. A listener on 104 either speaks DICOM in the clear or it speaks TLS, and you find out by probing. Port 2762 is `dicom-tls` per IANA, but plenty of deployments run TLS on 104 or 11112 because the vendor's config UI has one "DICOM port" field and a "use TLS" checkbox.
+So on paper, DICOM has real authentication. On the wire, classic deployments still run on AE Titles alone -- a guest list with no bouncer. When a forged `N-EVENT-REPORT` hits an AET-only peer, nothing logs an auth failure; it just shows up as a broken workflow state, because the session never proved who sent it.
 
-So integrators bolt encryption on at layers they understand. Four patterns, only the last is actual DICOM TLS:
+## What Nmap Can Tell You From One Handshake
 
-1. **DICOMweb behind an API gateway** (hospital ↔ cloud). Google Cloud Healthcare, AWS HealthImaging, Azure DICOM Service, modern teleradiology SaaS: DICOM verbs over HTTPS with OAuth at the edge.
-2. **Site-to-site VPN with plain DIMSE inside** (hospital ↔ teleradiology). The "TLS" is the VPN; the inner DIMSE hop is plaintext.
-3. **Image exchange networks** (hospital ↔ hospital, via vendor). Nuance PowerShare, Life Image, Intelerad/Ambra: managed DICOMweb gateways with a sales team.
-4. **DICOM TLS on 2762 or TLS-wrapped 11112** (modality ↔ PACS; intra-hospital). Rare, and almost always inside a single health system rather than between organizations.
+Nmap has shipped Paulino Calderon's `dicom` NSE library, `dicom-ping`, and `dicom-brute` since 2019 [[1]](#references). In late 2026 (Nmap 7.992), upstream expanded that into a 10-script suite adding `dicom-info`, `dicom-cfind-ls`, `dicom-cmove`, `dicom-get`, `dicom-web-enum`, and fuzzing/DoS scripts. I also maintain a rebased branch in [`tmart234/nmap_dicom`](https://github.com/tmart234/nmap_dicom) [[2]](#references) that adds toolkit-first fingerprinting, single-association PACS-safe enumeration, and `dicom-web-info`.
 
-Whatever the envelope, the inner DIMSE rides the same Called AE Title gate from §Auth. The transport authenticated; the verbs still trust whatever AET the peer claims. More commonly it's server-auth only, with the AE Title standing in as "client identity," which is not authentication.
+Walk through the recon steps in the order you actually run them, and watch how each step answers the question left open by the last one.
 
-When mutual TLS does show up, it usually rides a flat hospital-wide CA. Every modality's cert is trusted to act as every other and the hospital IT engineer who stood the CA up years ago has retired. Revocation is never configured. The CA is a participation trophy, and the MDM ships with self-signed defaults because their procurement process doesn't make them ship anything else.
-
-## What Nmap Already Does for DICOM
-
-With the auth model in hand, here's what Nmap already ships to probe it. Two DICOM-aware NSE scripts, both Paulino Calderon's 2019 work [[1]](#references): `dicom-ping` (discovery) and `dicom-brute` (AE Title brute-force), riding the `dicom` NSE library he also wrote. My PRs build on that surface: fingerprinting reads bytes that already come back in the AC, and capability enumeration proposes a richer Presentation Context list to map what the SCP will accept. The `dicom-ping` loose ends are a separate diff.
-
-### 1. Port Scanning
+### Step 1: Is it actually DICOM? (`dicom-ping`)
 
 ```bash
 nmap -sS -p 104 <target>
 ```
 
-Without any NSE scripts, you can tell if DICOM-related ports are open. Port 104 is the standard DICOM port. But let's be honest, knowing a port is open tells you almost nothing. Could be DICOM. Could be an SSH daemon someone bound to 104 by mistake. It's like confirming a building has a door. Congratulations.
+A raw SYN scan tells you port `104` is open, which tells you almost nothing. Could be DICOM. Could be an SSH daemon someone bound to `104` by mistake. It's like confirming a building has a door. Congratulations.
 
-### 2. DICOM Discovery (dicom-ping)
+Adding `-sC` pulls in `dicom-ping` automatically (avoid `-A` on hospital networks unless you actually want OS detection, version probes, and traceroute hitting sensitive modalities):
 
 ```bash
-nmap -sC -p 104 <target>
+nmap -sC -p 4242 <target>
 ```
 
-With Nmap's default scripts enabled (`-sC`), the `dicom-ping` script runs automatically. `-A` will also pull it in, but `-A` is `-sC` plus OS detection, version detection, and traceroute, which could be more than you want to throw at a hospital network. For DICOM recon specifically, starting at the targeted `-sC -p 104` is best.
+Against an Orthanc instance on its default port `4242`, stock `dicom-ping` gives you:
 
-A typical run looks like this:
-
-```
+```text
 PORT     STATE SERVICE REASON
 4242/tcp open  dicom   syn-ack
 | dicom-ping:
@@ -121,11 +111,7 @@ PORT     STATE SERVICE REASON
 |_  config: Called AET check enabled
 ```
 
-A successful association (AE accepted) or even a rejected (A-ASSOCIATE-RJ) one is enough for Nmap to report. So the script sees the server speak DICOM and calls it a day.
-
-#### How This Works
-
-Since everything Nmap does for DICOM (discovery, "insecure AE Title" detection, brute force, and the vendor/version fingerprinting I'll get to below) rides on this same A-ASSOCIATE exchange, it's worth pausing on the actual wire flow before going further.
+Notice what just happened on the wire. Nmap doesn't even run a full `C-ECHO` ping:
 
 ```mermaid
 sequenceDiagram
@@ -134,184 +120,180 @@ sequenceDiagram
     participant S as Server (PACS)
 
     rect rgba(180, 180, 100, 0.25)
-    Note over C,S: Ping Phase 1: Association
-    C->>S: A-ASSOCIATE-RQ (0x01)<br/>Calling AE: "NMAP_DICOM_PING"
+    Note over C,S: Phase 1: Association (What Nmap sends)
+    C->>S: A-ASSOCIATE-RQ (0x01)<br/>Calling: "ECHOSCU"<br/>Called: "ANY-SCP"
     alt Server accepts
-        S-->>C: A-ASSOCIATE-AC (0x02)<br/>e.g. "Implementation: DCMTK 3.6.9"
+        S-->>C: A-ASSOCIATE-AC (0x02)<br/>UID (0x52) + Version (0x55)<br/>+ Accepted Contexts
     else Server rejects
-        S-->>C: A-ASSOCIATE-RJ (0x03)<br/>Result / Source / Reason in header
+        S-->>C: A-ASSOCIATE-RJ (0x03)<br/>Result / Source / Reason
     end
-    Note over C: Parse Vendor/Version<br/>Check AE Title<br/>Drop Connection
+    Note over C: Check AET gate<br/>Parse Vendor/Version<br/>Drop Connection
     C-xS: [Connection Terminated]
     end
 
     rect rgba(200, 80, 80, 0.25)
-    Note over C,S: SKIPPED: Ping Phase 2 (C-ECHO)
+    Note over C,S: SKIPPED: Phase 2 (C-ECHO)
     C--xS: C-ECHO-RQ (Data 0x04)
     S--xC: C-ECHO-RSP (Data 0x04)
     C--xS: A-RELEASE-RQ (0x05)
     end
 ```
 
-Nmap sends an A-ASSOCIATE-RQ, the server responds with an A-ASSOCIATE-AC (accept) or A-ASSOCIATE-RJ (reject), and Nmap drops the connection. Nmap DICOM scripts are built on parsing whatever comes back in that single response: no extra packets, no extra noise on the network. Keep this mental model.
+One `A-ASSOCIATE-RQ` goes out. Either an `AC` or an `RJ` comes back, and Nmap closes the socket. Keep that single-exchange mental model -- everything below rides on reading those response bytes instead of throwing them away.
 
-One script-specific note: `dicom-ping` flags `ANY-SCP` accept as insecure. Given the §Auth population stat, the flag fires on most internet-exposed targets — it's the default condition, not the outlier.
+(Side note: `dicom-ping` flags `Any AET is accepted (Insecure)` when `ANY-SCP` succeeds. Given that 99.56% exposure rate, that warning fires on almost every internet-facing target.)
 
-### 3. AE Title Brute Force
+### Step 2: It rejected you -- which gate slammed shut? (`A-ASSOCIATE-RJ` & `dicom-brute`)
+
+When `dicom-ping` reports `Called AET check enabled`, the server sent an `A-ASSOCIATE-RJ`. Per [PS3.8 §9.3.4](https://dicom.nema.org/medical/dicom/current/output/chtml/part08/sect_9.3.4.html), three bytes at the end of that 10-byte PDU -- `(Result, Source, Reason)` -- tell you what to brute next:
+
+| Result / Source / Reason | What tripped | Next move |
+| --- | --- | --- |
+| `1 / 1 / 7` (`called-AE-title-not-recognized`) | Explicit Called AE Title rejection | Brute the Called AET |
+| `1 / 2 / 1` (`service-provider`, `no-reason-given`) | Spec-compliant `0x58` User Identity rejection (your AET passed) | Keep the AET; test `0x58` credentials |
+| `1 / 1 / 1` (`service-user`, `no-reason-given`) | Generic reject. Without `0x58` in your RQ, treat as AET miss; with `0x58`, stacks that flatten codes return this for either | Pin a valid AET *without* `0x58` first, then re-test *with* `0x58` |
+
+(Two rarer codes to recognize if you see them in Wireshark: `1/1/2` is `application-context-name-not-supported`, and `1/2/2` is `protocol-version-not-supported`.)
+
+To get past an AET gate, run `dicom-brute`. It's in the `auth` and `brute` categories (not `default`), and it runs Nmap's brute engine in password-only mode, so custom wordlists go through **`passdb`**:
 
 ```bash
-nmap --script dicom-brute <target>
-# With a custom wordlist:
-nmap --script dicom-brute --script-args dicom-brute.aets=aets.txt <target>
+nmap -p 104 --script dicom-brute <target>
+# With a custom AE Title wordlist:
+nmap -p 104 --script dicom-brute --script-args passdb=aets.txt <target>
 ```
 
-`dicom-brute` is categorized under `auth` and `brute`, not `default`, so `-sC` won't pull it in. You have to call it explicitly. The most important script argument here is `dicom-brute.aets`, which lets you specify a wordlist for guessing the called AE Title.
+Even if `ANY-SCP` worked, running `dicom-brute` is still worth it -- finding role-specific AETs (Worklist, Storage, Print) often opens services `ANY-SCP` doesn't expose.
 
-If `dicom-ping` came back rejected, or came back accepted under `ANY-SCP` and you want to enumerate real AETs, this is your next move. Feed it a list of common AE Titles and see what sticks.
+## Who Actually Wrote the Code Parsing Your Packets?
 
-#### What the Reject Tells You
-
-When the server sends A-ASSOCIATE-RJ instead of AC, [PS3.8 §9.3.4](https://dicom.nema.org/medical/dicom/current/output/html/part08.html) defines the `(Result, Source, Reason)` triple in the reject PDU (Protocol Data Unit). Decode it:
-
-| Result / Source / Reason | What likely happened | Pentester move |
-| --- | --- | --- |
-| 1 / 1 / 1 (rejected permanent, service-user, no reason given) | AE Title miss. On stacks that flatten credential rejections into this code (rather than the spec-compliant `1/2/1`), it can also mean a credential miss. **Without** a `0x58` sub-item in your RQ, assume AE Title; **with** a `0x58`, could be either. | Try an AE Title wordlist first; once you've pinned a valid AET, re-run *with* a `0x58` and pivot to a credential wordlist. |
-| 1 / 1 / 7 (called AET not recognized) | AE Title gate, explicit | Brute AE Title |
-| 1 / 2 / 1 (rejected permanent, service-provider, no reason given) | Spec-compliant credential miss. AE Title accepted, user identity rejected. | Keep the AET, brute `0x58` credential forms. |
-
-Order of operations: on spec-compliant stacks the Source byte alone separates the two gates (`1/1/*` = AE Title, `1/2/*` = user identity), so you can run the campaigns independently. On stacks that flatten everything to `1/1/1`, the code means different things depending on whether your RQ carried a `0x58`. (`1/1/2 protocol version not supported` also exists, rare in practice; flip the Protocol-Version bits and re-propose if you hit it.)
-
-The AC tells you who built the stack, the RJ tells you which gate you tripped on. Once you're past both gates, `dicom-enum` tells you what the stack will actually speak.
-
-## Adding Vendor & Version Fingerprinting
-
-I submitted a PR to Nmap to add basic DICOM vendor and version detection [[2]](#references). Seems boring on the surface, but it's core to what Nmap does: fingerprinting. Default tooling should ship with first-class identification of what stack you're talking to. Nmap's didn't, so I wrote it.
-
-Who knows when the PR gets merged, so I'm writing about it now.
-
-### What dicom-ping Leaves on the Table
-
-After looking at the DICOM A-ASSOCIATE packets that Nmap's `dicom-ping` script already exchanges, I noticed something useful: the A-ASSOCIATE-AC (accept) response contains reliable vendor and version information just sitting there. No extra packets.
+Once you get an `A-ASSOCIATE-AC`, stop and look at what came back inside the User Information payload (Item Type `0x50`):
 
 {% include associate_ac_pdu.html %}
 
-The A-ASSOCIATE-AC packet has a User Information payload (Item Type `0x50`) containing nested Type-Length-Value (TLV) structures. The two fields the PR fingerprints:
+Two nested TLV fields sit right there for free:
 
-- **`0x52` Implementation Class UID**: a dot-notation OID (Object Identifier), mandatory in the AC. The DICOM spec says UIDs "shall not be parsed", but in practice the root arc identifies the implementer: [`1.2.276.0.7230010.3`](https://oid-base.com/get/1.2.276.0.7230010.3) is OFFIS DCMTK (a software library); [`1.2.840.113619`](https://oid-base.com/get/1.2.840.113619) is GE Medical Systems (an OEM).
-- **`0x55` Implementation Version Name**: a free-form string, optional. `OFFIS_DCMTK_369` parses to DCMTK 3.6.9 [[3]](#references). Conforming implementations can omit it, and the PR handles that case.
+- **`0x52` Implementation Class UID:** Mandatory dot-notation OID. Even though the DICOM standard says UIDs *"shall not be 'parsed'"* ([PS3.5 Ch. 9](https://dicom.nema.org/medical/dicom/current/output/chtml/part05/chapter_9.html)), the root arc identifies the implementer: [`1.2.276.0.7230010.3`](https://oid-base.com/get/1.2.276.0.7230010.3) is OFFIS DCMTK (a software toolkit); [`1.2.840.113619`](https://oid-base.com/get/1.2.840.113619) is GE Healthcare (a device manufacturer).
+- **`0x55` Implementation Version Name:** Optional 16-character string. `OFFIS_DCMTK_369` maps straight to DCMTK 3.6.9 [[3]](#references).
 
-#### Why You Need to Look Up Both
+### Why isn't `0x52` enough on its own?
 
-In theory `0x52` is the authoritative vendor identifier, the medical device manufacturer (MDM) implementing the DICOM stack. In practice, a lot of lazy MDMs ship devices with a third-party stack's UID (DCMTK, dcm4che, pynetdicom) and never override it. So `0x52` would happily report "OFFIS" on a device that's actually a Brand X modality with DCMTK linked in. You can't trust either field in isolation.
+Because medical device manufacturers routinely link an open-source or commercial toolkit (DCMTK, dcm4che, MergeCOM3, pynetdicom) and either leave the toolkit's default `0x52` UID untouched, or register their own manufacturer OID in `0x52` while leaving the toolkit's string in `0x55`.
 
-From a pentester's point of view, `0x55` is probably the most important. The Version Name tends to track the software that's actually on the wire, parsing PDUs. That's the majority of the attack surface: which library's bugs you get, regardless of whose product.
-
-The PR does pattern-match table lookups on **both** fields independently. The 0x52 path runs the UID against two OID tables, one for software toolkits and one for device manufacturers, so the result tags which side it came from:
+If you're a pentester, which one matters more? Usually **`0x55`** -- because the library actually parsing PDUs on the wire is where the CVEs live, regardless of whose logo is on the front bezel. That's why my fingerprinting implementation in [`tmart234/nmap_dicom`](https://github.com/tmart234/nmap_dicom/blob/main/nselib/dicom.lua) checks **both** fields independently using separate toolkit and manufacturer tables, prioritizing toolkit identity while surfacing the hardware OEM when they disagree:
 
 ```lua
 local TOOLKIT_UID_PATTERNS = {
-  {"^1%.3%.6%.1%.4%.1%.25403%.",                  "ClearCanvas"},
-  {"^1%.2%.826%.0%.1%.3680043%.9%.3811%.",        "pynetdicom"},
-  {"^1%.2%.826%.0%.1%.3680043%.8%.641%.",         "Orthanc"},
-  {"^1%.2%.826%.0%.1%.3680043%.8%.1057%.",        "OsiriX/Horos"},
-  {"^1%.2%.276%.0%.7230010%.3%.",                 "DCMTK"},
-  {"^1%.2%.40%.0%.13%.1%.3",                      "dcm4che"},
+  {"^1%.3%.6%.1%.4%.1%.25403%.",                   "ClearCanvas"},
+  {"^1%.2%.826%.0%.1%.3680043%.9%.3811%.",         "pynetdicom"},
+  {"^1%.2%.826%.0%.1%.3680043%.8%.641%.",          "Orthanc"},
+  {"^1%.2%.826%.0%.1%.3680043%.8%.1057%.",         "OsiriX/Horos"},
+  {"^1%.2%.276%.0%.7230010%.3%.",                  "DCMTK"},
+  {"^1%.2%.40%.0%.13%.",                           "dcm4che"},
 }
 
 local MANUFACTURER_UID_PATTERNS = {
-  {"^1%.2%.840%.113619%.",                        "GE Healthcare"},
-  {"^1%.3%.12%.2%.1107%.",                        "Siemens"},
-  {"^1%.2%.840%.113704%.",                        "Philips"},
-  {"^1%.3%.46%.670589%.",                         "Philips"},
-  {"^1%.2%.840%.114257%.",                        "Agfa"},
-  {"^1%.2%.392%.200036%.",                        "Fujifilm"},
+  {"^1%.2%.840%.113619%.",                         "GE Healthcare"},
+  {"^1%.3%.12%.2%.1107%.",                         "Siemens"},
+  {"^1%.2%.840%.113704%.",                         "Philips"},
+  {"^1%.3%.46%.670589%.",                          "Philips"},
+  {"^1%.2%.840%.114257%.",                         "Agfa"},
+  {"^1%.2%.392%.200036%.9125%.",                   "Fujifilm"},
 }
 ```
 
-The 0x55 path uses a similar table keyed on substrings of the version string. Surfacing what each field says lets you compare:
+How much of the real world does that actually resolve? Quite a bit. In Trend Micro's late-2025 scan of 3,627 exposed DICOM servers, **44%** fingerprinted as DCMTK and **14%** as OsiriX -- and 321 of those OsiriX servers (9% of the entire exposed population) were still running version 3.6.1, a **2009 release** [[5]](#references). Count DCMTK (44%), OsiriX (14%), pynetdicom (3%), and dcm4che (2%) together, and open-source toolkit patterns cover **63%** of exposed internet servers on their own. Another 32% landed in Trend Micro's unidentified bucket (servers returning no Implementation Class UID info, alongside custom or unregistered OEM arcs). The spec says UIDs "shall not be parsed," and plenty of vendors took that as license to make them unparseable.
 
-- If `0x52` and `0x55` disagree, that's a useful signal: an OEM customized the stack, and you should look up the OID to find who.
-- If both fields point at the same open-source stack, the manufacturer probably never registered their own OID.
+## You Know the Stack -- What Will It Actually Let You Do?
 
-And the second case isn't a corner. Trend Micro's 2025 scan of 3,627 internet-exposed DICOM servers fingerprinted 44% as DCMTK and 14% as OsiriX; 321 of the OsiriX servers, or 9% of the entire exposed population, was still running version 3.6.1, a 2009 release [[5]](#references). The `TOOLKIT_UID_PATTERNS` table above resolves to almost half of the exposed population on its own. Another 32% returned a UID neither table matches. This is a collection of some OEMs that registered their own arc and never published it to public OID databases, some are OEMs who invented a string and called it a UID, and some omitted `0x55` entirely so there was nothing to match against. The spec says UIDs "shall not be parsed." So the vendor took that as license to make them unparseable.
+Knowing a box runs `pynetdicom 3.0.4` or `Orthanc 1.11.0` still leaves the most important question unanswered: what role does this endpoint play, and which objects and codecs will it accept if I send them?
 
-## Capability Enumeration (dicom-enum)
+You don't need to send a single `C-FIND` or `C-STORE` to find out. You just propose a curated list of Presentation Contexts inside one `A-ASSOCIATE-RQ` and read the per-context result codes in the `A-ASSOCIATE-AC`. Per [PS3.8 §9.3.3.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part08/sect_9.3.3.2.html), the server marks every proposed context as `accepted`, `user-rejection`, `no-reason`, `abstract-syntax-not-supported`, or `transfer-syntaxes-not-supported`.
 
-Knowing the box is Orthanc 1.11.0 isn't enough. The next questions: what role does it play — archive, work-order server, scanner, print gateway — and which objects will it accept? Both answers sit in the A-ASSOCIATE-AC if you propose enough Presentation Contexts to draw them out. So I wrote [`dicom-enum`](https://github.com/tmart234/nmap_dicom/blob/main/scripts/dicom-enum.nse), a third NSE script that proposes about thirty contexts in one A-ASSOCIATE-RQ and buckets the responses.
+When Nmap 7.992 shipped upstream `dicom-info.nse`, it probed capabilities by opening 18+ sequential associations plus a `C-ECHO`. On brittle hospital modalities and tight PACS association pools, hammering 18+ handshakes is asking for dropped connections or an unhappy vendor support call. So in [`tmart234/nmap_dicom`](https://github.com/tmart234/nmap_dicom/blob/main/scripts/dicom-info.nse), I revised `dicom-info.nse` in place to pack the default `standard` probe (36 core SOP classes plus 8 codec probes) into **one single association with zero DIMSE commands** -- with automatic step-down to small 4 KB batches if a fragile legacy device chokes on a larger RQ.
 
-Per [PS3.8 §9.3.3.2](https://dicom.nema.org/medical/dicom/current/output/html/part08.html), the AC returns one of five result codes per Presentation Context: accepted, user-rejection, abstract-syntax-not-supported, transfer-syntaxes-not-supported, no-reason. What lands in `accepted` is what the server will process on the next DIMSE op.
+Here's what the output looks like:
 
-```
-| dicom-enum:
-|   association: accepted (max_pdu=16384, vendor=Orthanc 1.11.0)
-|   service_classes:
-|     QR-Patient-Root
-|     QR-Study-Root
-|     Storage
-|     Verification
-|   service_commands:
-|     C-ECHO
-|     C-FIND
-|     C-STORE
-|   modalities:
-|     CT
-|     MRI
-|     PET
-|     PET-CT
-|     Ultrasound
-|   inferred_device_class: Archive front-end
+```text
+PORT      STATE SERVICE
+11112/tcp open  dicom
+| dicom-info:
+|   association: accepted (max_pdu=16382, vendor=pynetdicom 3.0.4)
+|   probe: standard (36 SOP classes + 8 transfer syntaxes proposed, 1 association)
+|   services:
+|     verification: yes - C-ECHO
+|     storage: yes - C-STORE (25 SOP classes)
+|     query: yes - C-FIND (Patient Root, Study Root)
+|     retrieve: yes - C-GET, C-MOVE (Patient Root, Study Root)
+|     modality_worklist: yes - C-FIND
+|   modalities: CT, MRI, PET, PET-CT, Ultrasound
+|   inferred_device_class: PACS/VNA
+|   transfer_syntaxes:
+|     Explicit VR Little Endian
+|     Implicit VR Little Endian
+|     JPEG 2000 Image Compression (Lossless Only)
 |   results:
 |     accepted:
-|       count: 15
-|       items:
-|         CT Image Storage - Explicit VR Little Endian
-|         MR Image Storage - JPEG 2000 Image Compression (Lossless Only)
-|         Encapsulated PDF Storage - Explicit VR Little Endian
+|       count: 33
+|       note: use -v to list all 33 accepted contexts
+|     rejected:
+|       3 abstract-syntax-not-supported
+|   security:
+|     transport: plaintext (no TLS)
+|     findings:
+|       No called-AET restriction (ANY-SCP accepted)
+|       Unauthenticated Query/Retrieve accepted (C-FIND, C-GET, C-MOVE)
+|       Unauthenticated Storage accepted (25 SOP classes)
+|_      Plaintext transport (no TLS)
 ```
 
-Read this output as your working attack surface, not a taxonomy. `service_commands` is your live verb list: what DIMSE you can actually send to this peer, regardless of what the spec allows. The accepted Storage classes are your image-fuzzing targets. Every entry is an object type the SCP will hand to whatever file-parsing library it linked. The Encapsulated PDF row on a CT-facing endpoint is the canonical tell. Nothing about CT workflow needs PDF parsing, but the SCP will pass a malformed PDF to its library anyway. That's the bridge to [102]({% post_url 2026-04-16-dicom-file-format-security %}), and the patient on the table is the one who pays when the MDM ships a 2024 device parsing 2018 DCMTK and never re-validates.
+Read that output as a **live attack-surface map**, not an asset-inventory checklist:
 
-`modalities` and `inferred_device_class` are the same accepted list sliced for orientation: what this box claims to be and what role it plays. `inferred_device_class` isn't spec-defined; it's practitioner shorthand for five roles:
+1. **`services`** is your verb list -- what DIMSE commands this peer will actually honor (`C-FIND`, `C-GET`, `C-MOVE`, `C-STORE`, worklist, MPPS).
+2. **Accepted Storage SOP classes + `transfer_syntaxes`** are your file-format and codec fuzzing targets. Every accepted entry is a parser path you can reach over the network. Seeing `Encapsulated PDF Storage` accepted on a CT-facing endpoint is the classic tell: nothing about CT acquisition needs PDF parsing, yet the SCP will hand a malformed PDF straight to whatever library it linked -- and when a manufacturer won't eat the V&V cost to re-validate a newer DCMTK build, that library is often years behind. That parser surface is the bridge straight into [DICOM Security 102]({% post_url 2026-04-16-dicom-file-format-security %}).
+3. **`inferred_device_class`** translates the accepted list into operational context so you know what you're touching before you send another packet:
+   - **PACS/VNA:** Storage + Q/R + workflow (`MPPS` / Storage Commitment). The archive vault.
+   - **Archive front-end:** Storage + Q/R, no workflow plumbing. A departmental cache or research PACS.
+   - **Modality:** Barely accepts more than Verification; usually the oldest, least-patched box on the VLAN.
+   - **RIS gateway:** Modality Worklist only, refuses Storage. Schedules and demographics, no pixels.
+   - **Print server:** Hardcopy film holdover that has no business answering outside the modality VLAN.
 
-- **PACS/VNA (Vendor Neutral Archive).** The vault. Storage in, Q/R (Query/Retrieve) out, Storage Commitment and MPPS along for the ride. Whatever lands here was meant to stay forever.
-- **Archive front-end.** Storage and Q/R, no workflow plumbing. A department PACS, a research archive, a Q/R cache fronting the real VNA — built to hold copies, not the original.
-- **Modality.** The CT, the MR, the ultrasound. Accepts barely more than Verification and runs the oldest, least-patched code on the network.
-- **RIS gateway.** Worklist only, refuses Storage. Demographics and schedules; the pixels live somewhere else.
-- **Print server.** Hardcopy and film, a holdover from when radiologists read off light boxes — and one that has no business answering outside the modality VLAN.
+And keep the pipeline in mind: whatever an SCP accepts on `C-STORE` rarely stops there. `Modality -> PACS/VNA -> AI/ML -> viewer` -- each hop re-parses the object, and none re-authenticates it. The capability map at ingress is the attack surface every downstream parser inherits.
 
-Whatever the SCP accepts on `C-STORE` propagates downstream unchecked. Modality → PACS/VNA → AI/ML → viewer, each hop re-parses, none re-authenticates. The capability map is the attack surface every later parser inherits.
-
-`dicom-enum` is tagged `discovery` and `safe`, not `brute` and not `default`. Modalities are brittle, vendor support contracts get unhappy about unsolicited associations, and a default-category script proposing thirty contexts at every open port would land in the wrong inbox.
-
-The recon flow, start to finish:
+### Putting the Recon Flow Together
 
 ```bash
-nmap -sC -p 104,11112,2762,4242 <target>           # ping + vendor/version
-nmap --script dicom-brute <target>                  # if the AET gate rejects
-nmap --script dicom-enum \
-     --script-args dicom.called_aet=<AET> <target>  # capability map
+# 1. Discovery + AET check + vendor/version (add -sV to auto-detect TLS on 2762 or non-standard ports)
+nmap -sC -sV -p 104,4242,11112,2762 <target>
+
+# 2. If the AET gate rejects (or to find role-specific AETs)
+nmap -p 104 --script dicom-brute --script-args passdb=aets.txt <target>
+
+# 3. Full single-association capability & security map (use --script-args dicom.tls=true to force TLS)
+nmap -p 104 --script dicom-info --script-args dicom.called_aet=<AET> <target>
 ```
 
-## Beyond Nmap (Scapy)
+*(For HTTP/HTTPS DICOMweb endpoints, Nmap 7.992 now ships `dicom-web-enum`, and `tmart234/nmap_dicom` adds `dicom-web-info` to check for unauthenticated `QIDO-RS`, risky CORS, and Orthanc default creds.)*
 
-Nmap tells you who you're talking to; [my Scapy DICOM contrib module](https://github.com/secdev/scapy/commit/ded1d73d7c779099964338803ad7b366c99d6820) is what you reach for next. Same A-ASSOCIATE on the wire, but you can craft anything: C-FIND, malformed image PDUs against a parser, or username/passcode brute force via the User Identity sub-item with the SecLists medical-devices wordlist. Workflow in a future post.
+## Where Nmap Stops
 
-## Gaps for Future Work
+Nmap maps the surface; [my Scapy DICOM contrib module](https://github.com/secdev/scapy/commit/ded1d73d7c779099964338803ad7b366c99d6820) (merged into upstream Scapy) is what you reach for when you want to craft packets by hand -- targeted `C-FIND` queries, malformed PDUs against a parser, or `0x58` User Identity credential testing with SecLists' `medical-devices.txt`. That workflow gets its own post.
 
-- **No Spicy DICOM parser.** A Spicy grammar would compile to both Zeek and Suricata, so a hospital SOC could get DICOM-aware logging and inline detection from one parser. Nobody's written it.
-- **No Metasploit modules.** No `auxiliary/scanner/dicom/*`, no exploits for the published CVEs in DCMTK or the major PACS stacks. Pentests reach for Python one-offs every time.
-- **No DICOMweb NSE.** The HTTPS-fronted variant (WADO/QIDO/STOW, what every cloud imaging API actually speaks) has no Nmap coverage at all.
-- **No public AET wordlist worth the name.** SecLists has a medical-devices file; it's a starting point, not a finished asset. Vendor-specific naming patterns (`MR_ER_3`, `PR-ct5_SCU`, `<MFG>_<MODALITY>_<ROOM>`) deserve their own corpus.
+Even with Nmap 7.992's expanded scripts, real gaps remain across the ecosystem:
 
-Those are open problems. The default recon stack underneath them just got bigger. `dicom-ping` told you it was DICOM. Fingerprinting tells you whose code is parsing your packets. `dicom-enum` tells you what role it plays and what it'll accept. All three ride the same single A-ASSOCIATE-RQ `dicom-ping` was already sending. No new packets on the hospital network, no new noise in the SOC.
+- **No open-source SOC protocol parsers.** A Spicy grammar would give Zeek structured DICOM logging without writing C++, and Suricata still has no native Rust DICOM app-layer parser for inline detection. Hospital SOCs are largely blind inside port `104`.
+- **No Metasploit modules.** There are no `auxiliary/scanner/dicom/*` modules and no framework exploits for published DCMTK or PACS CVEs -- pentesters still write Python one-offs every time.
+- **Thin public AET wordlists.** SecLists' `Passwords/Common-Credentials/medical-devices.txt` is a starting point, not a corpus of real clinical naming patterns (`MR_ER_3`, `PR-ct5_SCU`, `<MFG>_<MODALITY>_<ROOM>`).
+
+Those are still open problems, but the baseline recon stack underneath them just got a lot sharper. `dicom-ping` tells you it's DICOM and -- once you read the `AC` -- whose stack is actually on the wire, with zero extra packets. When you need the full capability and codec map, a single `dicom-info` association hands it to you without firing a single DIMSE command.
 
 Scapy next.
 
 ## References
 
-1. Calderon, P. (2019). *New NSE library for DICOM and scripts `dicom-ping` and `dicom-brute`.* nmap-dev mailing list announcement: [seclists.org/nmap-dev/2019/q3/6](https://seclists.org/nmap-dev/2019/q3/6). Script docs: [`dicom-ping`](https://nmap.org/nsedoc/scripts/dicom-ping.html), [`dicom-brute`](https://nmap.org/nsedoc/scripts/dicom-brute.html).
-2. Nmap PR adding DICOM vendor/version fingerprinting off the A-ASSOCIATE-AC (link TBD pending merge or reviewable state).
+1. Calderon, P. (2019). *New NSE library for DICOM and scripts `dicom-ping` and `dicom-brute`.* nmap-dev mailing list: [seclists.org/nmap-dev/2019/q3/6](https://seclists.org/nmap-dev/2019/q3/6). Upstream scripts: [`dicom-ping`](https://nmap.org/nsedoc/scripts/dicom-ping.html), [`dicom-brute`](https://nmap.org/nsedoc/scripts/dicom-brute.html).
+2. [`tmart234/nmap_dicom`](https://github.com/tmart234/nmap_dicom) -- Nmap 7.992-rebased DICOM fingerprinting, single-association `dicom-info`, and `dicom-web-info` scripts (follow-on to closed upstream PR [#3308](https://github.com/nmap/nmap/pull/3308)).
 3. OFFIS DCMTK 3.6.9 release announcement (Dec 10, 2024): [forum.dcmtk.org/viewtopic.php?t=5429](https://forum.dcmtk.org/viewtopic.php?t=5429).
 4. Shepard, S. J. (2004). *DICOM Basics for Radiographic and Fluoroscopic Systems.* 2004 AAPM Summer School: [aapm.org/meetings/04ss/documents/DICOMBasics.pdf](https://www.aapm.org/meetings/04ss/documents/DICOMBasics.pdf).
-5. Huq, N. and Alves, A. / Trend Micro (May 5, 2026). *A Hidden Vulnerability in Healthcare: Exposed DICOM Servers and the Risk to Patient Data.* Scan of 3,627 internet-exposed DICOM servers via Shodan, November–December 2025: [trendmicro.com/vinfo/us/security/news/cybercrime-and-digital-threats/a-hidden-vulnerability-in-healthcare-exposed-dicom-servers-and-the-risk-to-patient-data](https://www.trendmicro.com/vinfo/us/security/news/cybercrime-and-digital-threats/a-hidden-vulnerability-in-healthcare-exposed-dicom-servers-and-the-risk-to-patient-data).
-6. Schrader, D. / Greenbone Networks (Nov 17, 2019). *Information Security Report: Unprotected Patient Data in the Internet — A Review 60 Days Later.* [greenbone.net/.../Greenbone_Security_Report_Unprotected_Patient_Data_a_Review.pdf](https://www.greenbone.net/wp-content/uploads/Greenbone_Security_Report_Unprotected_Patient_Data_a_Review.pdf). TridentUSA HHS audit detail per Warner press release Nov 8, 2019: [warner.senate.gov](https://www.warner.senate.gov/newsroom/press-releases/warner-raises-alarm-about-hhs-failure-to-act-following-exposure-of-sensitive-patient-data/).
+5. Huq, N. and Alves, A. / TrendAI (Trend Micro) (May 4, 2026). *A Hidden Vulnerability in Healthcare: Exposed DICOM Servers and the Risk to Patient Data.* Shodan scan of 3,627 internet-exposed DICOM servers, November–December 2025: [trendaisecurity.com](https://www.trendaisecurity.com/en-us/resources-insights/research/a-hidden-vulnerability-in-healthcare-exposed-dicom-servers-and-the-risk-to-patient-data).
+6. Schrader, D. / Greenbone Networks (Nov 17, 2019). *Information Security Report: Unprotected Patient Data in the Internet — A Review 60 Days Later.* [greenbone.net](https://www.greenbone.net/wp-content/uploads/Greenbone_Security_Report_Unprotected_Patient_Data_a_Review.pdf). TridentUSA / MobileXUSA and HHS audit details per Sen. Mark Warner press releases ([Sept 23, 2019](https://www.warner.senate.gov/newsroom/press-releases/warner-seeks-answers-in-light-of-negligent-cybersecurity-practices-by-health-care-company/) and [Nov 8, 2019](https://www.warner.senate.gov/newsroom/press-releases/warner-raises-alarm-about-hhs-failure-to-act-following-exposure-of-sensitive-patient-data/)).

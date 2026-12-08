@@ -1,0 +1,118 @@
+<div style="font-family: 'JetBrains Mono', Menlo, Monaco, monospace; width: 100%; max-width: 620px; box-sizing: border-box; border: 2px solid #2b2b2b; border-radius: 8px; overflow: hidden; margin: 1.5rem auto; background-color: #fff; box-shadow: 0 4px 12px rgba(0,0,0,0.10); font-size: clamp(11px, 2.4vw, 13px); line-height: 1.4;">
+
+    <div style="background-color: #2b2b2b; color: #FFF; padding: 10px 12px; font-size: 1.02em; font-weight: 700; text-transform: uppercase; letter-spacing: 0.7px; text-align: center;">
+        How OpenFlow Splits, Blends &amp; Shows Uncertainty
+    </div>
+
+    <div style="background-color: #F6F6F6; padding: 12px; border-bottom: 2px solid #2b2b2b;">
+        <div style="display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-items: stretch;">
+            <div style="flex: 1 1 220px; background-color: #FFF; border: 2px solid #D55E00; border-radius: 6px; padding: 9px 10px; box-sizing: border-box;">
+                <div style="font-weight: 700; color: #B84C00; text-transform: uppercase; font-size: 0.85em; margin-bottom: 4px;">
+                    Half 1: Upstream Tracking (0&ndash;36h)
+                </div>
+                <div style="font-size: 0.82em; color: #222;">
+                    Upstream gauges + local rain + flow-dependent travel speed.<br>
+                    <strong>Answers:</strong> <em>When does the wave hit?</em>
+                </div>
+            </div>
+
+            <div style="flex: 1 1 220px; background-color: #FFF; border: 2px solid #0072B2; border-radius: 6px; padding: 9px 10px; box-sizing: border-box;">
+                <div style="font-weight: 700; color: #0072B2; text-transform: uppercase; font-size: 0.85em; margin-bottom: 4px;">
+                    Half 2: Pattern Model (Days 2&ndash;14)
+                </div>
+                <div style="font-size: 0.82em; color: #222;">
+                    25 yrs of snowpack, soil, weather &amp; flow history.<br>
+                    <strong>Answers:</strong> <em>Where is flow headed next week?</em>
+                </div>
+            </div>
+        </div>
+
+        <div style="text-align: center; margin: 7px 0 3px 0; font-weight: 700; color: #2b2b2b;">&darr; Blended by lead time &darr;</div>
+    </div>
+
+    <div style="padding: 12px 10px 10px 10px; background-color: #FFF;">
+        <svg viewBox="0 0 560 225" width="100%" role="img" aria-label="Illustrative snowmelt forecast hydrograph showing observed flow, tight 0 to 36 hour upstream tracking, and widening days 2 to 14 uncertainty band">
+            <!-- Background horizon zones -->
+            <rect x="165" y="28" width="90" height="147" fill="#D55E00" fill-opacity="0.06"/>
+            <rect x="255" y="28" width="275" height="147" fill="#56B4E9" fill-opacity="0.07"/>
+
+            <!-- Horizontal gridlines -->
+            <line x1="58" y1="35" x2="532" y2="35" stroke="#e5e5e5" stroke-width="1"/>
+            <line x1="58" y1="63" x2="532" y2="63" stroke="#e5e5e5" stroke-width="1"/>
+            <line x1="58" y1="91" x2="532" y2="91" stroke="#e5e5e5" stroke-width="1"/>
+            <line x1="58" y1="119" x2="532" y2="119" stroke="#e5e5e5" stroke-width="1"/>
+            <line x1="58" y1="147" x2="532" y2="147" stroke="#e5e5e5" stroke-width="1"/>
+
+            <!-- Axes -->
+            <line x1="58" y1="28" x2="58" y2="175" stroke="#2b2b2b" stroke-width="1.5"/>
+            <line x1="58" y1="175" x2="532" y2="175" stroke="#2b2b2b" stroke-width="1.5"/>
+
+            <!-- Vertical dividers: Now & +36h handoff -->
+            <line x1="165" y1="28" x2="165" y2="175" stroke="#2b2b2b" stroke-width="1.5" stroke-dasharray="4,3"/>
+            <line x1="255" y1="28" x2="255" y2="175" stroke="#888" stroke-width="1" stroke-dasharray="3,3"/>
+
+            <!-- Top horizon labels -->
+            <text x="112" y="19" text-anchor="middle" font-size="10" font-weight="700" fill="#444">Observed</text>
+            <text x="210" y="19" text-anchor="middle" font-size="10" font-weight="700" fill="#B84C00">0&ndash;36h Tracking</text>
+            <text x="392" y="19" text-anchor="middle" font-size="10" font-weight="700" fill="#0072B2">Days 2&ndash;14: Watershed Model</text>
+
+            <!-- Y-axis labels (cfs) -->
+            <text x="52" y="39" text-anchor="end" font-size="10" fill="#444">2,500</text>
+            <text x="52" y="67" text-anchor="end" font-size="10" fill="#444">2,000</text>
+            <text x="52" y="95" text-anchor="end" font-size="10" fill="#444">1,500</text>
+            <text x="52" y="123" text-anchor="end" font-size="10" fill="#444">1,000</text>
+            <text x="52" y="151" text-anchor="end" font-size="10" fill="#444">500</text>
+            <text x="15" y="104" text-anchor="middle" font-size="10" font-weight="700" fill="#444" transform="rotate(-90 15 104)">Flow (cfs)</text>
+
+            <!-- X-axis labels -->
+            <text x="72" y="191" text-anchor="middle" font-size="10" fill="#444">-2d</text>
+            <text x="165" y="191" text-anchor="middle" font-size="10" font-weight="700" fill="#111">Now</text>
+            <text x="255" y="191" text-anchor="middle" font-size="10" fill="#444">+36h</text>
+            <text x="365" y="191" text-anchor="middle" font-size="10" font-weight="700" fill="#111">Sat (Day 5)</text>
+            <text x="455" y="191" text-anchor="middle" font-size="10" fill="#444">Day 10</text>
+            <text x="524" y="191" text-anchor="middle" font-size="10" fill="#444">Day 14</text>
+
+            <!-- Shaded uncertainty range (widens over time) -->
+            <polygon points="165,113 210,100 255,89 310,74 365,57 425,68 480,82 528,90 528,150 480,144 425,134 365,119 310,114 255,109 210,111 165,113" fill="#56B4E9" fill-opacity="0.30" stroke="#56B4E9" stroke-width="1"/>
+
+            <!-- Observed flow line -->
+            <polyline points="64,140 96,134 130,124 165,113" fill="none" stroke="#2b2b2b" stroke-width="2.6" stroke-linecap="round"/>
+
+            <!-- Short-range tracking segment (0-36h) -->
+            <polyline points="165,113 210,105 255,98" fill="none" stroke="#D55E00" stroke-width="2.8" stroke-linecap="round"/>
+
+            <!-- Blended watershed model segment (Days 2-14) -->
+            <polyline points="255,98 310,95 365,97 425,102 480,114 528,121" fill="none" stroke="#0072B2" stroke-width="2.8" stroke-linecap="round"/>
+
+            <!-- Saturday range bracket at x=365 (y=57 = ~2,100 cfs; y=97 = ~1,400 cfs; y=119 = ~1,000 cfs) -->
+            <line x1="365" y1="57" x2="365" y2="119" stroke="#2b2b2b" stroke-width="1.5"/>
+            <line x1="360" y1="57" x2="370" y2="57" stroke="#2b2b2b" stroke-width="1.5"/>
+            <line x1="360" y1="119" x2="370" y2="119" stroke="#2b2b2b" stroke-width="1.5"/>
+            <circle cx="365" cy="97" r="4" fill="#0072B2" stroke="#fff" stroke-width="1.5"/>
+
+            <!-- Clean callout box above upper curve on right -->
+            <line x1="370" y1="57" x2="392" y2="43" stroke="#2b2b2b" stroke-width="1.2"/>
+            <rect x="392" y="26" width="140" height="32" rx="4" fill="#FFF" stroke="#2b2b2b" stroke-width="1.2"/>
+            <text x="399" y="39" font-size="9.5" font-weight="700" fill="#111">Sat: ~1,400 cfs likely</text>
+            <text x="399" y="52" font-size="9.5" fill="#0072B2">Range: 1,000&ndash;2,100 cfs</text>
+
+            <!-- Compact bottom legend -->
+            <line x1="72" y1="212" x2="90" y2="212" stroke="#2b2b2b" stroke-width="2.5"/>
+            <text x="95" y="215" font-size="9.5" fill="#333">Observed</text>
+
+            <line x1="164" y1="212" x2="182" y2="212" stroke="#D55E00" stroke-width="2.5"/>
+            <text x="187" y="215" font-size="9.5" fill="#333">Upstream tracking</text>
+
+            <line x1="306" y1="212" x2="324" y2="212" stroke="#0072B2" stroke-width="2.5"/>
+            <text x="329" y="215" font-size="9.5" fill="#333">Blended trend</text>
+
+            <rect x="424" y="206" width="14" height="10" fill="#56B4E9" fill-opacity="0.35" stroke="#56B4E9" stroke-width="1"/>
+            <text x="443" y="215" font-size="9.5" fill="#333">Honest range</text>
+        </svg>
+
+        <div style="text-align: center; font-size: 0.82em; color: #444; margin-top: 4px;">
+            <em>Illustrative snowmelt forecast: tight band while upstream water is already moving; wider band as weather uncertainty grows.</em>
+        </div>
+    </div>
+
+</div>

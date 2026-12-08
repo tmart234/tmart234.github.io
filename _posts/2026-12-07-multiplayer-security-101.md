@@ -3,14 +3,13 @@ layout: post
 title: "Multiplayer Security 101: Designing Trust Into the Protocol"
 description: "Multiplayer games have a two-sided trust problem: you can't trust the player's machine, and in decentralized hosting you can't trust the game server either."
 tags: [protocol-design, threat-modeling, supply-chain]
-mermaid: true
 ---
 
-Online multiplayer games start from an awkward trust model. You ship software to a player's computer, let it run on hardware they completely own, and spend the next decade fighting them with invasive anti-cheat when they inevitably modify it.
+A while back I had a shower thought I couldn't get out of my head: what if multiplayer games split *who runs the game* from *who verifies trust*?
 
-The standard fix is straightforward: don't trust the client, move authority to the game server, and run every server yourself. That works until you want decentralized, community, or third-party hosting -- or until the cloud bill for hosting every match on earth catches up with you. The moment someone else hosts a game server, the trust problem doubles. Now you can't trust the client, and you can't blindly trust the server either. A rogue host can favor friends, mint items, rig outcomes, or fabricate logs against players they want banned.
+Online multiplayer usually starts from an awkward trust model. You ship software to a player's computer, let it run on hardware they completely own, and spend the next decade fighting them with invasive anti-cheat when they inevitably modify it. The standard fix is to move authority to the game server and run every server yourself. That works until you want decentralized, community, or third-party hosting -- or until the cloud bill for hosting every match on earth catches up with you. The moment someone else hosts a game server, the trust problem doubles. Now you can't trust the client, and you can't blindly trust the server either. A rogue host can favor friends, mint items, rig outcomes, or fabricate logs against players they want banned.
 
-Over the past year I've been kicking around a different model in a side project called [mmo](https://github.com/tmart234/mmo). Instead of bolting a smarter memory scanner onto the player's PC, what happens if you split *who runs the game* from *who verifies trust* and build authority and accountability straight into the multiplayer protocol?
+Over the past year I've been poking at that shower thought in a side project called [mmo](https://github.com/tmart234/mmo), building authority and accountability straight into the multiplayer protocol instead of bolting a smarter memory scanner onto the player's PC.
 
 Here is the core idea -- the trust architecture, the heartbeat that keeps it honest, what it stops (and where it breaks), and why the cryptography doesn't wreck a real-time game. Wire-level internals and plugging this into a real classic game come in the next post.
 
@@ -18,7 +17,7 @@ Here is the core idea -- the trust architecture, the heartbeat that keeps it hon
 
 Classic multiplayer has two roles: a **Client** and a **Game Server (GS)**. That works when the studio owns every datacenter and the game server is implicitly trusted. The second a community member, partner, or player hosts a server, nobody is checking whether that box is running the real binary, playing by the rules, or lying about what happened during the match.
 
-Adding a third role -- a **Verification Server (VS)** -- separates gameplay simulation from trust authority:
+Adding a third role -- a **Verification Server (VS)** -- puts one lightweight root of trust in the middle, vouching for independent Game Servers that each serve their own players:
 
 {% include mmo_trust_architecture.html %}
 
@@ -36,29 +35,7 @@ That breaks fast. A host can boot clean and get patched in memory ten minutes la
 
 Instead, trust works like an **expiring lease** driven by a **heartbeat**:
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant C as Client
-    participant GS as Game Server
-    participant VS as Verification Server
-
-    Note over GS,VS: Server joins and earns an expiring lease
-    GS->>VS: Prove identity and software build
-    VS-->>GS: Issue short-lived Ticket 1 (chained)
-    GS-->>C: Forward Ticket 1 (verified locally)
-    C->>GS: Encrypted UDP gameplay inputs
-
-    alt GS stays honest
-        GS->>VS: Signed heartbeat + match summary
-        VS-->>GS: Renew Ticket 2 (chained to Ticket 1)
-        GS-->>C: Forward Ticket 2 (match continues)
-    else GS tampers or is revoked
-        VS--xGS: Stop renewing tickets
-        Note over C,GS: Ticket 1 expires in seconds
-        C-xGS: Client drops rogue server automatically
-    end
-```
+{% include mmo_heartbeat_lease.html %}
 
 Before taking players, the GS proves its identity and software build to the VS and binds a fresh session key. Each short-lived ticket expires in seconds and chains cryptographically to the previous one, so nobody can replay or reorder old proofs. While the match runs, the GS sends continuous signed heartbeats carrying a rolling cryptographic summary of match activity.
 

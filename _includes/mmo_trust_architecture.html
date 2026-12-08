@@ -1,0 +1,64 @@
+<div style="font-family: 'JetBrains Mono', Menlo, Monaco, monospace; width: 100%; max-width: 600px; box-sizing: border-box; border: 2px solid #2b2b2b; border-radius: 8px; overflow: hidden; margin: 1.5rem auto; background-color: #fff; box-shadow: 0 4px 12px rgba(0,0,0,0.10); font-size: clamp(11px, 2.4vw, 12.5px); line-height: 1.4;">
+
+    <div style="background-color: #2b2b2b; color: #FFF; padding: 10px 14px; font-size: 1.05em; font-weight: 700; text-transform: uppercase; letter-spacing: 0.7px; text-align: center;">
+        Two-Party vs. Three-Party Authority
+    </div>
+
+    <div style="background-color: #F6F6F6; padding: 14px 14px 12px; border-bottom: 2px solid #2b2b2b;">
+        <div style="font-weight: 700; color: #2b2b2b; margin-bottom: 10px; text-align: center; text-transform: uppercase; font-size: 0.88em; letter-spacing: 0.5px;">
+            Classic 2-Party &mdash; Blind Trust in the Host
+        </div>
+        <div style="display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap;">
+            <div style="background-color: #56B4E9; color: #111; border: 1.5px solid #2b2b2b; border-radius: 5px; padding: 8px 12px; text-align: center; min-width: 145px;">
+                <strong>Client</strong><br>
+                <span style="font-size: 0.82em;">Untrusted Intent + GPU</span>
+            </div>
+            <div style="text-align: center; color: #2b2b2b; font-weight: 700;">
+                <div style="font-size: 0.78em; font-weight: 600; color: #555;">Inputs / State</div>
+                <div>&harr;</div>
+            </div>
+            <div style="background-color: #F0E442; color: #111; border: 2px dashed #D55E00; border-radius: 5px; padding: 8px 12px; text-align: center; min-width: 165px;">
+                <strong>Game Server (GS)</strong><br>
+                <span style="font-size: 0.82em;">Simulation + Blind Trust</span>
+            </div>
+        </div>
+        <div style="text-align: center; font-size: 0.84em; color: #444; margin-top: 9px;">
+            <em>Fine when the studio runs every box. Breaks the moment hosting is decentralized.</em>
+        </div>
+    </div>
+
+    <div style="background-color: #FFF; padding: 14px 14px 12px;">
+        <div style="font-weight: 700; color: #007A59; margin-bottom: 10px; text-align: center; text-transform: uppercase; font-size: 0.88em; letter-spacing: 0.5px;">
+            3-Party Split &mdash; Separate Simulation From Trust
+        </div>
+        <div style="display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap;">
+            <div style="flex: 1 1 130px; background-color: #56B4E9; color: #111; border: 1.5px solid #2b2b2b; border-radius: 5px; padding: 8px 8px; text-align: center;">
+                <strong>Client</strong><br>
+                <span style="font-size: 0.80em;">Untrusted Intent<br>GPU / Rendering</span>
+            </div>
+            <div style="text-align: center; color: #2b2b2b; font-weight: 700; flex: 0 0 auto;">
+                <div style="font-size: 0.72em; font-weight: 600; color: #444;">UDP +<br>Proofs</div>
+                <div>&harr;</div>
+            </div>
+            <div style="flex: 1 1 130px; background-color: #D55E00; color: #FFF; border: 2px solid #2b2b2b; border-radius: 5px; padding: 8px 8px; text-align: center; box-shadow: 0 2px 5px rgba(0,0,0,0.14);">
+                <strong>Game Server</strong><br>
+                <span style="font-size: 0.80em;">Authoritative Sim<br>Bounded Trust</span>
+            </div>
+            <div style="text-align: center; color: #2b2b2b; font-weight: 700; flex: 0 0 auto;">
+                <div style="font-size: 0.72em; font-weight: 600; color: #444;">Heartbeat<br>&amp; Lease</div>
+                <div>&harr;</div>
+            </div>
+            <div style="flex: 1 1 130px; background-color: #009E73; color: #FFF; border: 1.5px solid #2b2b2b; border-radius: 5px; padding: 8px 8px; text-align: center;">
+                <strong>Verifier (VS)</strong><br>
+                <span style="font-size: 0.80em;">Root of Trust<br>Zero Gameplay</span>
+            </div>
+        </div>
+        <div style="margin-top: 9px; background-color: #F6F6F6; border: 1px dashed #666; border-radius: 4px; padding: 5px 8px; text-align: center; font-size: 0.80em; color: #333;">
+            <strong>Client &harr; VS:</strong> Initial hardware attestation &amp; admission only (never in the game loop)
+        </div>
+        <div style="text-align: center; font-size: 0.84em; color: #444; margin-top: 8px;">
+            <em>Players only trust a GS that proves the VS still vouches for it.</em>
+        </div>
+    </div>
+
+</div>

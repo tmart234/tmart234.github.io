@@ -1,64 +1,93 @@
 <div style="font-family: 'JetBrains Mono', Menlo, Monaco, monospace; width: 100%; max-width: 600px; box-sizing: border-box; border: 2px solid #2b2b2b; border-radius: 8px; overflow: hidden; margin: 1.5rem auto; background-color: #fff; box-shadow: 0 4px 12px rgba(0,0,0,0.10); font-size: clamp(11px, 2.4vw, 12.5px); line-height: 1.4;">
 
     <div style="background-color: #2b2b2b; color: #FFF; padding: 10px 14px; font-size: 1.05em; font-weight: 700; text-transform: uppercase; letter-spacing: 0.7px; text-align: center;">
-        Two-Party vs. Three-Party Authority
+        One Verifier, Many Game Servers
     </div>
 
-    <div style="background-color: #F6F6F6; padding: 14px 14px 12px; border-bottom: 2px solid #2b2b2b;">
-        <div style="font-weight: 700; color: #2b2b2b; margin-bottom: 10px; text-align: center; text-transform: uppercase; font-size: 0.88em; letter-spacing: 0.5px;">
-            Classic 2-Party &mdash; Blind Trust in the Host
-        </div>
-        <div style="display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap;">
-            <div style="background-color: #56B4E9; color: #111; border: 1.5px solid #2b2b2b; border-radius: 5px; padding: 8px 12px; text-align: center; min-width: 145px;">
-                <strong>Client</strong><br>
-                <span style="font-size: 0.82em;">Untrusted Intent + GPU</span>
-            </div>
-            <div style="text-align: center; color: #2b2b2b; font-weight: 700;">
-                <div style="font-size: 0.78em; font-weight: 600; color: #555;">Inputs / State</div>
-                <div>&harr;</div>
-            </div>
-            <div style="background-color: #F0E442; color: #111; border: 2px dashed #D55E00; border-radius: 5px; padding: 8px 12px; text-align: center; min-width: 165px;">
-                <strong>Game Server (GS)</strong><br>
-                <span style="font-size: 0.82em;">Simulation + Blind Trust</span>
-            </div>
-        </div>
-        <div style="text-align: center; font-size: 0.84em; color: #444; margin-top: 9px;">
-            <em>Fine when the studio runs every box. Breaks the moment hosting is decentralized.</em>
-        </div>
+    <div style="background-color: #F6F6F6; padding: 8px 12px; border-bottom: 1.5px solid #2b2b2b; text-align: center; font-size: 0.82em; color: #333;">
+        <strong>Classic 2-party:</strong> Client &harr; GS (blind trust in host) &mdash; <em>breaks on decentralized hosting.</em>
     </div>
 
-    <div style="background-color: #FFF; padding: 14px 14px 12px;">
-        <div style="font-weight: 700; color: #007A59; margin-bottom: 10px; text-align: center; text-transform: uppercase; font-size: 0.88em; letter-spacing: 0.5px;">
-            3-Party Split &mdash; Separate Simulation From Trust
-        </div>
-        <div style="display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap;">
-            <div style="flex: 1 1 130px; background-color: #56B4E9; color: #111; border: 1.5px solid #2b2b2b; border-radius: 5px; padding: 8px 8px; text-align: center;">
-                <strong>Client</strong><br>
-                <span style="font-size: 0.80em;">Untrusted Intent<br>GPU / Rendering</span>
-            </div>
-            <div style="text-align: center; color: #2b2b2b; font-weight: 700; flex: 0 0 auto;">
-                <div style="font-size: 0.72em; font-weight: 600; color: #444;">UDP +<br>Proofs</div>
-                <div>&harr;</div>
-            </div>
-            <div style="flex: 1 1 130px; background-color: #D55E00; color: #FFF; border: 2px solid #2b2b2b; border-radius: 5px; padding: 8px 8px; text-align: center; box-shadow: 0 2px 5px rgba(0,0,0,0.14);">
-                <strong>Game Server</strong><br>
-                <span style="font-size: 0.80em;">Authoritative Sim<br>Bounded Trust</span>
-            </div>
-            <div style="text-align: center; color: #2b2b2b; font-weight: 700; flex: 0 0 auto;">
-                <div style="font-size: 0.72em; font-weight: 600; color: #444;">Heartbeat<br>&amp; Lease</div>
-                <div>&harr;</div>
-            </div>
-            <div style="flex: 1 1 130px; background-color: #009E73; color: #FFF; border: 1.5px solid #2b2b2b; border-radius: 5px; padding: 8px 8px; text-align: center;">
-                <strong>Verifier (VS)</strong><br>
-                <span style="font-size: 0.80em;">Root of Trust<br>Zero Gameplay</span>
-            </div>
-        </div>
-        <div style="margin-top: 9px; background-color: #F6F6F6; border: 1px dashed #666; border-radius: 4px; padding: 5px 8px; text-align: center; font-size: 0.80em; color: #333;">
-            <strong>Client &harr; VS:</strong> Initial hardware attestation &amp; admission only (never in the game loop)
-        </div>
-        <div style="text-align: center; font-size: 0.84em; color: #444; margin-top: 8px;">
-            <em>Players only trust a GS that proves the VS still vouches for it.</em>
-        </div>
+    <div style="background-color: #FFF; padding: 12px 8px 10px;">
+        <svg viewBox="0 0 640 232" width="100%" height="auto" role="img" aria-label="Three-party trust architecture with Verification Server in the center reaching out to Game Servers on the left and right, each serving multiple clients" style="display: block; max-width: 100%; height: auto;">
+            <defs>
+                <marker id="mmo-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 1 1 L 9 5 L 1 9 z" fill="#2b2b2b"/>
+                </marker>
+            </defs>
+
+            <!-- Left Clients -> Game Server A lines -->
+            <line x1="94" y1="36" x2="128" y2="90" stroke="#2b2b2b" stroke-width="1.6" marker-start="url(#mmo-arr)" marker-end="url(#mmo-arr)"/>
+            <line x1="94" y1="100" x2="128" y2="100" stroke="#2b2b2b" stroke-width="1.6" marker-start="url(#mmo-arr)" marker-end="url(#mmo-arr)"/>
+            <line x1="94" y1="164" x2="128" y2="110" stroke="#2b2b2b" stroke-width="1.6" marker-start="url(#mmo-arr)" marker-end="url(#mmo-arr)"/>
+
+            <!-- Right Clients -> Game Server B lines -->
+            <line x1="512" y1="90" x2="546" y2="36" stroke="#2b2b2b" stroke-width="1.6" marker-start="url(#mmo-arr)" marker-end="url(#mmo-arr)"/>
+            <line x1="512" y1="100" x2="546" y2="100" stroke="#2b2b2b" stroke-width="1.6" marker-start="url(#mmo-arr)" marker-end="url(#mmo-arr)"/>
+            <line x1="512" y1="110" x2="546" y2="164" stroke="#2b2b2b" stroke-width="1.6" marker-start="url(#mmo-arr)" marker-end="url(#mmo-arr)"/>
+
+            <!-- VS <-> GS A and VS <-> GS B arrows -->
+            <line x1="226" y1="100" x2="262" y2="100" stroke="#2b2b2b" stroke-width="2" marker-start="url(#mmo-arr)" marker-end="url(#mmo-arr)"/>
+            <text x="244" y="88" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="9.5" font-weight="700" fill="#444">Trust</text>
+            <text x="244" y="118" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="9" fill="#555">Lease</text>
+
+            <line x1="378" y1="100" x2="414" y2="100" stroke="#2b2b2b" stroke-width="2" marker-start="url(#mmo-arr)" marker-end="url(#mmo-arr)"/>
+            <text x="396" y="88" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="9.5" font-weight="700" fill="#444">Trust</text>
+            <text x="396" y="118" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="9" fill="#555">Lease</text>
+
+            <!-- Left Clients (Blue) -->
+            <rect x="12" y="18" width="80" height="36" rx="5" fill="#56B4E9" stroke="#2b2b2b" stroke-width="1.5"/>
+            <text x="52" y="34" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700" fill="#111">Client 1</text>
+            <text x="52" y="47" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="8.5" fill="#222">Intent + GPU</text>
+
+            <rect x="12" y="82" width="80" height="36" rx="5" fill="#56B4E9" stroke="#2b2b2b" stroke-width="1.5"/>
+            <text x="52" y="98" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700" fill="#111">Client 2</text>
+            <text x="52" y="111" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="8.5" fill="#222">Intent + GPU</text>
+
+            <rect x="12" y="146" width="80" height="36" rx="5" fill="#56B4E9" stroke="#2b2b2b" stroke-width="1.5"/>
+            <text x="52" y="162" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700" fill="#111">Client 3</text>
+            <text x="52" y="175" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="8.5" fill="#222">Intent + GPU</text>
+
+            <!-- Game Server A (Orange) -->
+            <rect x="130" y="60" width="94" height="80" rx="6" fill="#D55E00" stroke="#2b2b2b" stroke-width="1.8"/>
+            <text x="177" y="84" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700" fill="#FFF">Game Server</text>
+            <text x="177" y="99" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700" fill="#FFE7D6">Host A</text>
+            <text x="177" y="117" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="8.8" fill="#FFF">Runs Match</text>
+            <text x="177" y="130" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="8.5" fill="#FFE7D6">Bounded Trust</text>
+
+            <!-- Center Verification Server (Green, emphasized) -->
+            <rect x="264" y="48" width="112" height="104" rx="7" fill="#009E73" stroke="#2b2b2b" stroke-width="2.4"/>
+            <text x="320" y="75" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700" fill="#FFF">Verification</text>
+            <text x="320" y="91" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700" fill="#FFF">Server (VS)</text>
+            <line x1="280" y1="101" x2="360" y2="101" stroke="rgba(255,255,255,0.45)" stroke-width="1"/>
+            <text x="320" y="118" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="9.5" font-weight="700" fill="#E6FFF7">Root of Trust</text>
+            <text x="320" y="133" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="8.8" fill="#E6FFF7">Zero Gameplay</text>
+            <text x="320" y="145" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="8.5" fill="#E6FFF7">Zero Graphics</text>
+
+            <!-- Game Server B (Orange) -->
+            <rect x="416" y="60" width="94" height="80" rx="6" fill="#D55E00" stroke="#2b2b2b" stroke-width="1.8"/>
+            <text x="463" y="84" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700" fill="#FFF">Game Server</text>
+            <text x="463" y="99" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="10.5" font-weight="700" fill="#FFE7D6">Host B</text>
+            <text x="463" y="117" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="8.8" fill="#FFF">Runs Match</text>
+            <text x="463" y="130" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="8.5" fill="#FFE7D6">Bounded Trust</text>
+
+            <!-- Right Clients (Blue) -->
+            <rect x="548" y="18" width="80" height="36" rx="5" fill="#56B4E9" stroke="#2b2b2b" stroke-width="1.5"/>
+            <text x="588" y="34" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700" fill="#111">Client 4</text>
+            <text x="588" y="47" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="8.5" fill="#222">Intent + GPU</text>
+
+            <rect x="548" y="82" width="80" height="36" rx="5" fill="#56B4E9" stroke="#2b2b2b" stroke-width="1.5"/>
+            <text x="588" y="98" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700" fill="#111">Client 5</text>
+            <text x="588" y="111" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="8.5" fill="#222">Intent + GPU</text>
+
+            <rect x="548" y="146" width="80" height="36" rx="5" fill="#56B4E9" stroke="#2b2b2b" stroke-width="1.5"/>
+            <text x="588" y="162" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700" fill="#111">Client 6</text>
+            <text x="588" y="175" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="8.5" fill="#222">Intent + GPU</text>
+
+            <!-- Bottom caption box inside SVG -->
+            <rect x="24" y="196" width="592" height="28" rx="4" fill="#F6F6F6" stroke="#888" stroke-dasharray="4 3" stroke-width="1"/>
+            <text x="320" y="214" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="10" fill="#333">Anyone can host a Game Server &mdash; clients only stay if the VS still vouches for it.</text>
+        </svg>
     </div>
 
 </div>

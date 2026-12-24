@@ -4,7 +4,7 @@ title: "DICOM Security 101: Network Security with Nmap"
 description: "How DICOM's A-ASSOCIATE handshake exposes auth gaps, software stacks, and attack surface -- and how to map it with Nmap."
 tags: [dicom, medical-devices, nmap]
 mermaid: true
-last_modified_at: 2026-12-02
+last_modified_at: 2026-12-24
 ---
 
 When you scan a hospital network and see port `104` or `4242` open, Nmap's default script sends one DICOM handshake packet, sees a response, and prints `DICOM Service Provider discovered!`. Most pentesters move on.
@@ -13,7 +13,7 @@ Here's the question worth asking first: what else was sitting inside that exact 
 
 The `A-ASSOCIATE-AC` (the accept packet in DICOM's session handshake) already tells you who wrote the DICOM stack, often down to the version, and -- if you ask the right way -- every clinical service and file parser the server is willing to expose. No exploit, no patient queries, and no extra noise on brittle medical gear.
 
-This post is about the network protocol and how to read it with Nmap. DICOM file-format attacks live in [DICOM Security 102]({% post_url 2026-04-16-dicom-file-format-security %}).
+This post is about the association handshake and how to read it with Nmap. DICOM file-format attacks live in [DICOM Security 102]({% post_url 2026-04-16-dicom-file-format-security %}), and the active DIMSE C-operations (`C-ECHO`, `C-STORE`, `C-FIND`, `C-GET`, `C-MOVE`) get their own deep dive in [DICOM Security 103]({% post_url 2026-12-24-dicom-c-operations %}).
 
 ## How a DICOM Conversation Actually Starts
 
@@ -27,19 +27,12 @@ Every classic DICOM session starts with a TCP handshake followed by an **`A-ASSO
 | DICOM over TLS | `2762` (often `104`/`11112`) | TLS | Mutual cert + AE Title on paper; rare, mostly intra-hospital |
 | DICOMweb (PS3.18) | `80`, `443`, `8042` | HTTP(S) | OAuth/bearer on paper; often default creds or unauthenticated REST |
 
-Once an association is accepted, the peers speak **DIMSE** (DICOM Message Service Element). So what can you actually ask a DICOM server to do once you're in?
+Once an association is accepted, the peers speak **DIMSE** (DICOM Message Service Element). DIMSE splits into two families:
 
-DIMSE splits into two families. Most pentesters only ever look at the first:
-
-- **C-services (Composite):** The data plane, where PHI and images live.
-  - `C-ECHO`: protocol ping over an open association.
-  - `C-STORE`: upload a DICOM object. This is your entry point for file-format fuzzing (and DICOMweb's `STOW-RS` is the HTTP equivalent).
-  - `C-FIND`: query patient lists, studies, series, or the Modality Worklist. Fast check for PHI exposure and scoping.
-  - `C-GET`: pull DICOM objects back over the *current* association.
-  - `C-MOVE`: ask the server to open a *new* outbound `A-ASSOCIATE` to a destination AE Title and `C-STORE` the objects there.
+- **C-services (Composite):** The data plane (`C-ECHO`, `C-STORE`, `C-FIND`, `C-GET`, `C-MOVE`), where PHI and images are queried, uploaded, and retrieved. I break down how each C-operation works on the wire -- and how they get abused -- in [DICOM Security 103]({% post_url 2026-12-24-dicom-c-operations %}).
 - **N-services (Normalized):** Workflow-state verbs (`N-CREATE`, `N-SET`, `N-ACTION`, `N-EVENT-REPORT`, `N-GET`) that move clinical procedures through lifecycle states -- things like MPPS (Modality Performed Procedure Step), Storage Commitment receipts, and Print jobs.
 
-Why do N-services matter if there are no pixels in them? Because once an association is open, DICOM has **no per-verb authentication**. An `N-SET` flipping a procedure to `COMPLETED` or a forged Storage Commitment `N-EVENT-REPORT` lands with the exact same trust as a `C-STORE`. No image changes, no hash breaks -- just silently corrupted clinical workflow. Threat models routinely skip them because nobody thinks to look past `C-FIND` and `C-STORE`.
+Why does that matter right here at the handshake? Because once an association is open, DICOM has **no per-verb authentication**. An `N-SET` flipping a procedure to `COMPLETED`, a forged Storage Commitment `N-EVENT-REPORT`, or a `C-STORE` pushing a file all land with the exact same trust. Threat models routinely skip N-services because nobody looks past `C-FIND` and `C-STORE`, but both families inherit whatever trust the association granted.
 
 ## Wait: Who Checks If You're Allowed to Ask?
 
@@ -56,13 +49,7 @@ Under the hood, `A-ASSOCIATE` enforces two separate gates:
 | **Called AE Title** | *Can you talk to me?* | `ANY-SCP` wildcard accepts every caller |
 | **Abstract Syntax / SOP Class UID** | *What operations will I accept from you?* | `C-STORE` or `C-MOVE` left open on a role that only needs `C-FIND` |
 
-When a server accepts `ANY-SCP`, the first gate vanishes, leaving only the second.
-
-### Why `C-MOVE` vs. `C-GET` Matters
-
-Pause on `C-MOVE` for a second, because people often misunderstand how the attack actually works. In a `C-MOVE-RQ`, you don't hand the PACS an IP address -- you hand it a destination AE Title. The PACS looks that name up in its own `AET -> IP:port` table and opens a new outbound `C-STORE` there. If you've landed on a registered workstation (or can claim its address), naming its AET makes the PACS ship PHI straight to you; even without that, `C-MOVE` lets you force outbound connections toward trusted internal peers.
-
-And that assumes you even need a pivot. When `C-GET` or open `C-FIND` is allowed, you pull data straight back over your own connection. [Greenbone's 2019 audit](https://www.greenbone.net/wp-content/uploads/Greenbone_Security_Report_Unprotected_Patient_Data_a_Review.pdf) found a single exposed PACS holding 1.23 million studies with SSNs alongside an archive of US Army hospital data -- no exploit required, just a DICOM viewer pointed at a public IP.
+When a server accepts `ANY-SCP`, the first gate vanishes, leaving only the second -- and whatever C-operations the server accepts on that association become immediately callable (covered in [DICOM Security 103]({% post_url 2026-12-24-dicom-c-operations %})).
 
 Even when a site *does* turn off `ANY-SCP`, one physical box typically registers multiple AE Titles -- one for Storage, one for Worklist, another for Print -- each with different permissions. Naming patterns like `MR_ER_3`, `PR-ct5_SCU`, or `WORKLIST_PROD` are predictable enough that wordlists work. The key takeaway: a wordlist hit doesn't just give you a device's name -- it gives you **one of its roles**. Enumerate each valid AET separately, because their allowed services won't match.
 
@@ -83,7 +70,7 @@ So on paper, DICOM has real authentication. On the wire, classic deployments sti
 
 ## What Nmap Can Tell You From One Handshake
 
-Nmap has shipped [Paulino Calderon's `dicom` NSE library](https://seclists.org/nmap-dev/2019/q3/6), `dicom-ping`, and `dicom-brute` since 2019, and expanded into a full DICOM suite including `dicom-info`, `dicom-cfind-ls`, `dicom-cmove`, `dicom-get`, and `dicom-web-enum`. This post focuses on discovery (`dicom-ping`) and capability enumeration (`dicom-info`) -- active `C-FIND`, `C-MOVE`, and `C-GET` workflows deserve their own post.
+Nmap has shipped [Paulino Calderon's `dicom` NSE library](https://seclists.org/nmap-dev/2019/q3/6), `dicom-ping`, and `dicom-brute` since 2019, and expanded into a full DICOM suite including `dicom-info`, `dicom-cfind-ls`, `dicom-cmove`, `dicom-get`, and `dicom-web-enum`. This post focuses on discovery (`dicom-ping`) and capability enumeration (`dicom-info`) -- active `C-FIND`, `C-MOVE`, and `C-GET` workflows live in [DICOM Security 103]({% post_url 2026-12-24-dicom-c-operations %}).
 
 Walk through the recon steps in the order you actually run them, and watch how each step answers the question left open by the last one.
 
@@ -314,7 +301,7 @@ nmap -p 104 --script dicom-info \
   --script-args 'dicom.called_aet=<AET>,dicom-info.probe=full' <target>
 ```
 
-*(For HTTP/HTTPS DICOMweb endpoints, check `dicom-web-enum` or [`dicom-web-info`](https://github.com/tmart234/nmap_dicom/blob/main/scripts/dicom-web-info.nse). Once `dicom-info` confirms Q/R is open, `dicom-cfind-ls`, `dicom-cmove`, and `dicom-get` are the next step -- I'll cover those in a dedicated follow-up.)*
+*(For HTTP/HTTPS DICOMweb endpoints, check `dicom-web-enum` or [`dicom-web-info`](https://github.com/tmart234/nmap_dicom/blob/main/scripts/dicom-web-info.nse). Once `dicom-info` confirms Q/R is open, `dicom-cfind-ls`, `dicom-cmove`, and `dicom-get` are the next step -- covered in [DICOM Security 103]({% post_url 2026-12-24-dicom-c-operations %}).)*
 
 ## Where Nmap Stops
 

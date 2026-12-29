@@ -4,7 +4,7 @@ title: "DICOM 101: Associations and Network Security with Nmap"
 description: "How DICOM's A-ASSOCIATE handshake exposes auth gaps, software stacks, and attack surface -- and how to map it with Nmap."
 tags: [dicom, medical-devices, nmap]
 mermaid: true
-last_modified_at: 2026-12-24
+last_modified_at: 2026-12-28
 ---
 
 When you scan a hospital network and see port `104` or `4242` open, Nmap's default script sends one DICOM handshake packet, sees a response, and prints `DICOM Service Provider discovered!`. Most pentesters move on.
@@ -13,13 +13,13 @@ The question worth asking: what else was sitting inside? How deep does this thin
 
 The `A-ASSOCIATE-AC` (the accept packet in DICOM's session handshake) already tells you who wrote the DICOM stack, often down to the version, and -- if you ask the right way -- every clinical service and file parser the server is willing to expose. No exploit, no PHI queries, and with no extra noise.
 
-This post is about the association handshake and how to read it with Nmap. DICOM file-format attacks live in [DICOM Security 102]({% post_url 2026-04-16-dicom-file-format-security %}), and the active DIMSE C-operations (`C-ECHO`, `C-STORE`, `C-FIND`, `C-GET`, `C-MOVE`) get their own deep dive in [DICOM Security 103 tbd]({% post_url 2026-12-24-dicom-c-operations %}).
+This post is about the association handshake and how to read it with Nmap. DICOM file-format attacks live in [DICOM Security 102]({% post_url 2026-04-16-dicom-file-format-security %}), and the active DIMSE C-operations (`C-ECHO`, `C-STORE`, `C-FIND`, `C-GET`, `C-MOVE`) get their own deep dive in [DICOM Security 103]({% post_url 2026-12-24-dicom-c-operations %}).
 
 ## How a DICOM Conversation Actually Starts
 
 Before any patient record or CT slice moves across a network, two DICOM peers have to agree on ground rules. DICOM calls the client an **SCU** (Service Class User) and the server an **SCP** (Service Class Provider). The same physical box routinely plays both roles -- a CT scanner acts as an SCU when pushing images to a PACS (Picture Archiving and Communication System), and as an SCP when a workstation queries it.
 
-Every classic DICOM session starts with a TCP handshake followed by an **`A-ASSOCIATE`** negotiation. Let's focus on what happens inside that clasic DICOMhandshake.
+Every classic DICOM session starts with a TCP handshake followed by an **`A-ASSOCIATE`** negotiation. Let's focus on what happens inside that classic DICOM handshake.
 
 | Flavor | Common Port(s) | Transport | What you actually find |
 | --- | --- | --- | --- |
@@ -32,7 +32,7 @@ Once an association is accepted, the peers speak **DIMSE** (DICOM Message Servic
 - **C-services (Composite):** The data plane (`C-ECHO`, `C-STORE`, `C-FIND`, `C-GET`, `C-MOVE`), where PHI and images are queried, uploaded, and retrieved. I break down how each C-operation works on the wire -- and how they get abused -- in [DICOM Security 103]({% post_url 2026-12-24-dicom-c-operations %}).
 - **N-services (Normalized):** Workflow-state verbs (`N-CREATE`, `N-SET`, `N-ACTION`, `N-EVENT-REPORT`, `N-GET`) that move clinical procedures through lifecycle states -- things like MPPS (Modality Performed Procedure Step), Storage Commitment receipts, and Print jobs.
 
-Why does that matter at the handshake? Because once an association is open, DICOM has **no per-operation authentication**. An `N-SET` flipping a procedure to `COMPLETED`, a forged Storage Commitment `N-EVENT-REPORT`, or a `C-STORE` pushing a file all land with the same trust level. Catution: Threat models routinely skip N-services because nobody looks past `C-FIND` and `C-STORE`, but both families inherit whatever trust the association granted.
+Why does that matter at the handshake? Because once an association is open, DICOM has **no per-operation authentication**. An `N-SET` flipping a procedure to `COMPLETED`, a forged Storage Commitment `N-EVENT-REPORT`, or a `C-STORE` pushing a file all land with the same trust level. Caution: Threat models routinely skip N-services because nobody looks past `C-FIND` and `C-STORE`, but both families inherit whatever trust the association granted.
 
 ## Who Checks If You're Allowed to Ask?
 
@@ -49,9 +49,9 @@ Under the hood, `A-ASSOCIATE` enforces two separate gates:
 | **Called AE Title** | *Can you talk to me?* | `ANY-SCP` wildcard accepts every caller |
 | **Abstract Syntax / SOP Class UID** | *What operations will I accept from you?* | `C-STORE` or `C-MOVE` left open on a role that only needs `C-FIND` |
 
-When a server accepts `ANY-SCP`, that gate vanishes, leaving only a mostly guessable check of whatever operations/toles the server accepts. What you negotiate for is what is on that association (become immediately callable; covered in [DICOM Security 103]({% post_url 2026-12-24-dicom-c-operations %})).
+When a server accepts `ANY-SCP`, that gate vanishes, leaving only a mostly guessable check of whatever operations/roles the server accepts. What you negotiate for is what is on that association (become immediately callable; covered in [DICOM Security 103]({% post_url 2026-12-24-dicom-c-operations %})).
 
-Even when a site *does* turn off `ANY-SCP`, one physical box typically registers multiple AE Titles. Shuch as one for Storage, one for Worklist, another for Print... each with different permissions. Naming conventions like `MR_ER_3`, `PR-ct5_SCU`, or `WORKLIST_PROD` are predictable enough that wordlists work. The key takeaway: associations are per ae title which have **one or more of its roles**. Enumerate each AET separately, because their allowed services won't match.
+Even when a site *does* turn off `ANY-SCP`, one physical box typically registers multiple AE Titles. Such as one for Storage, one for Worklist, another for Print... each with different permissions. Naming conventions like `MR_ER_3`, `PR-ct5_SCU`, or `WORKLIST_PROD` are predictable enough that wordlists work. The key takeaway: associations are per ae title which have **one or more of its roles**. Enumerate each AET separately, because their allowed services won't match.
 
 ### Doesn't the Spec Have Real Auth and TLS?
 
@@ -98,7 +98,7 @@ PORT     STATE SERVICE REASON
 |_  config: Called AET check enabled
 ```
 
-Notice what happenes on the wire. Nmap doesn' run a full `C-ECHO` ping:
+Notice what happens on the wire. Nmap doesn't run a full `C-ECHO` ping:
 
 ```mermaid
 sequenceDiagram
@@ -130,7 +130,7 @@ sequenceDiagram
 
 One `A-ASSOCIATE-RQ` (association request) goes out. If the server accepts, Nmap reads the `A-ASSOCIATE-AC` and closes cleanly with `A-RELEASE-RQ` (`0x05`) / `A-RELEASE-RP` (`0x06`) instead of dropping the TCP socket -- because abruptly hanging up makes production PACS log an abort and trip abort-rate alerts. (On a timeout or unexpected PDU, it sends `A-ABORT` so the SCP frees the association slot immediately instead of waiting out its idle timer.)
 
-Keep that single-exchange mental model -- everything below rides on reading those response bytes instead of throwing them away. When `ANY-SCP` succeeds (which fires on almost every internet-facing target), `dicom-ping` flags `Any AET is accepted (Insecure)` and immediately fingerprints the stack; on port `2762` with `-sV` (or `--script-args dicom.tls=true`), it also flags likely mutual TLS rejections instead of failing silently.
+Keep that single-exchange mental model -- everything below rides on reading those response bytes instead of throwing them away. When `ANY-SCP` succeeds (which fires on almost every internet-facing target), `dicom-ping` flags `Any AET is accepted (Insecure)` and immediately fingerprints the stack; on port `2762`, Nmap automatically negotiates DICOM over TLS without needing `-sV` (use `-sV` or `--script-args dicom.tls=true` for TLS on non-standard ports) and flags likely mutual TLS rejections instead of failing silently.
 
 ### Step 2: It rejected you. So which gate is shut? (`A-ASSOCIATE-RJ` & `dicom-brute`)
 
@@ -171,7 +171,7 @@ Two nested TLV fields sit right there for us:
 
 Because medical device manufacturers routinely link an open-source or commercial toolkit (DCMTK, dcm4che, MergeCOM3, pynetdicom) and either leave the toolkit's default `0x52` UID untouched, or register their own manufacturer OID in `0x52` while leaving the toolkit's string in `0x55`.
 
-If you're a pentester, which one matters more? Usually **`0x55`** because the library actually parsing PDUs on the wire is where the CVEs live, regardless of whose logo is on the front bezel. That's why Nmap's `dicom` library checks **both** fields independently using separate toolkit and manufacturer tables, prioritizing toolkit identity while surfacing the hardware OEM as `device_vendor` when they disagree:
+If you're a pentester, which one matters more? Usually **`0x55`** because the library actually parsing PDUs on the wire is where the CVEs live, regardless of whose logo is on the front bezel. That's why Nmap's `dicom` library checks **both** fields independently using separate toolkit and manufacturer tables, prioritizing toolkit identity while surfacing the hardware OEM alongside it when they disagree:
 
 ```lua
 local TOOLKIT_UID_PATTERNS = {
@@ -195,7 +195,7 @@ local MANUFACTURER_UID_PATTERNS = {
 }
 ```
 
-When an association is accepted, `dicom-ping` populates Nmap's service version column and reports the resolved stack right away. Running with `-v` (or `--script-args dicom-ping.extended`) also prints the raw `0x52` and `0x55` fields -- here is real output against an open Orthanc instance running DCMTK 3.7.1:
+When run standalone on an accepted association, `dicom-ping` populates Nmap's service version column and reports the resolved stack right away. Running with `-v` also prints the raw `0x52` and `0x55` fields -- here is real output against an open Orthanc instance running DCMTK 3.7.1:
 
 ```text
 PORT      STATE SERVICE REASON  VERSION
@@ -203,13 +203,12 @@ PORT      STATE SERVICE REASON  VERSION
 | dicom-ping:
 |   dicom: DICOM Service Provider discovered!
 |   config: Any AET is accepted (Insecure)
-|   vendor: DCMTK
-|   version: 3.7.1
+|   implementation: DCMTK 3.7.1
 |   impl_class_uid: 1.2.276.0.7230010.3.0.3.7.1
 |_  impl_version_name: OFFIS_DCMTK_371
 ```
 
-If a box advertises a GE Healthcare OID in `0x52` alongside `OFFIS_DCMTK_367` in `0x55`, `dicom-ping` surfaces both: `vendor: DCMTK`, `version: 3.6.7`, and `device_vendor: GE Healthcare`. If neither table matches, it prints `impl_class_uid`, `impl_uid_root` (the parent arc for an OID registry lookup), and `impl_version_name` so you never lose the raw fingerprint.
+If a box advertises a GE Healthcare OID in `0x52` alongside `OFFIS_DCMTK_367` in `0x55`, Nmap surfaces both on one line: `DCMTK 3.6.7 (device: GE Healthcare)`. If neither table matches, it falls back to the raw version string or `Unknown (<uid>)` (and `-v` always prints `impl_class_uid` and `impl_version_name`) so you never lose the raw fingerprint.
 
 How much of the real world does that actually resolve? Quite a bit. In that same Trend Micro scan, open-source toolkit patterns alone resolved **63%** of exposed servers -- mostly DCMTK and OsiriX, including over 300 OsiriX boxes still running version `3.6.1`, a **2009 release**. Another **32%** returned missing or unparseable UIDs. The spec says UIDs "shall not be parsed," and plenty of vendors took that as license to make them unparseable.
 
@@ -219,7 +218,7 @@ Knowing a box runs `DCMTK 3.7.1` or `dcm4che 5.35.1` still leaves the most impor
 
 You don't need to send a single `C-FIND` or `C-STORE` to find out. You propose a curated list of Presentation Contexts inside one `A-ASSOCIATE-RQ` and read the per-context result codes in the `A-ASSOCIATE-AC` ([PS3.8 §9.3.3.2](https://dicom.nema.org/medical/dicom/current/output/chtml/part08/sect_9.3.3.2.html)): the server marks every proposed context as `accepted`, `user-rejection`, `no-reason`, `abstract-syntax-not-supported`, or `transfer-syntaxes-not-supported`.
 
-There is one protocol catch that trips up naive capability scanners. When you propose a Presentation Context with eight Transfer Syntaxes attached, `A-ASSOCIATE-AC` only returns the **one** Transfer Syntax the SCP preferred (almost always `Explicit VR Little Endian`). sometimes hiding every compressed or vulnerable codec (JPEG, JPEG 2000, Deflate, RLE, JPEG-LS, HTJ2K) the server will also decode. To expose the full codec surface without extra round-trips, `dicom-info` appends one single-syntax context per candidate codec inside the same association (falling back cleanly if an MRI- or Ultrasound-only modality rejects CT).
+There is one protocol catch that trips up naive capability scanners. When you propose a Presentation Context with eight Transfer Syntaxes attached, `A-ASSOCIATE-AC` only returns the **one** Transfer Syntax the SCP preferred (almost always `Explicit VR Little Endian`), sometimes hiding every compressed or vulnerable codec (JPEG, JPEG 2000, Deflate, RLE, JPEG-LS, HTJ2K) the server will also decode. To expose the full codec surface without extra round-trips, `dicom-info` appends one single-syntax context per candidate codec inside the same association (falling back cleanly if an MRI- or Ultrasound-only modality rejects CT).
 
 For enumeration, packing the default `standard` probe into **one association with zero DIMSE commands** matters on hospital networks, where brittle modalities and small PACS association pools (often 10--50 slots shared with live clinical gear) don't tolerate 20 sequential handshakes. You can trade breadth against PDU size with `--script-args dicom-info.probe`:
 
@@ -235,54 +234,30 @@ Here's what the default `dicom-info` output looks like against an Orthanc instan
 PORT      STATE SERVICE
 11112/tcp open  dicom
 | dicom-info:
-|   association: accepted (max_pdu=16384, vendor=DCMTK 3.7.1)
-|   probe: standard (36 SOP classes + 8 transfer syntaxes proposed, 1 association)
-|   services:
-|     verification: yes - C-ECHO
-|     storage: yes - C-STORE (25 SOP classes)
-|     query: yes - C-FIND (Patient Root, Study Root)
-|     retrieve: yes - C-GET, C-MOVE (Patient Root, Study Root)
-|     storage_commitment: yes - N-ACTION, N-EVENT-REPORT
-|   modalities: CT, Encapsulated Document, Endoscopy, Fluoroscopy, MRI, Mammography, Nuclear Medicine, PET, PET-CT, Secondary Capture, Ultrasound, X-Ray (CR), X-Ray (DX), X-Ray Angiography
-|   inferred_device_class: PACS/VNA
-|   transfer_syntaxes:
-|     Deflated Explicit VR Little Endian
-|     Explicit VR Little Endian
-|     Implicit VR Little Endian
-|     JPEG 2000 Image Compression
-|     JPEG 2000 Image Compression (Lossless Only)
-|     JPEG Baseline (Process 1)
-|     JPEG Lossless, Non-Hierarchical, First-Order Prediction
-|     RLE Lossless
-|   results:
-|     accepted:
-|       count: 33
-|       note: use -v to list all 33 accepted contexts
-|     rejected:
-|       3 abstract-syntax-not-supported
-|   security:
-|     transport: plaintext (no TLS)
-|     findings:
-|       No called-AET restriction (ANY-SCP accepted)
-|       Unauthenticated Query/Retrieve accepted (C-FIND, C-GET, C-MOVE)
-|       Unauthenticated Storage accepted (25 SOP classes)
-|_      Plaintext transport (no TLS)
+|   Implementation: DCMTK 3.7.1
+|   Max PDU: 16384
+|   Services:
+|     Verification: C-ECHO
+|     Storage: C-STORE (21 SOP classes)
+|     Query/Retrieve: C-FIND, C-GET, C-MOVE (Patient Root, Study Root)
+|     Storage Commitment: N-ACTION, N-EVENT-REPORT
+|   Accepted SOP Classes: 29 of 36 (use -v to list all)
+|   Transfer Syntaxes: 8 accepted (Explicit/Implicit VR LE, Deflate, JPEG, JPEG 2000, RLE)
+|   Security:
+|     Plaintext transport (no TLS)
+|     No called-AET restriction (ANY-SCP accepted)
+|_    Unauthenticated Query/Retrieve and Storage accepted
 ```
 
-*(Pass `-v` to expand all 33 accepted SOP classes, `no` / `not probed` service rows, raw UIDs, and TLS certificate details; pass `-d` to list the rejected SOP classes by name.)*
+*(Pass `-v` to expand all 29 accepted SOP classes, full Transfer Syntaxes, `no` / `not probed` service rows, Probe details, and raw `Class UID` / `Version`; pass `-d` to list rejected SOP classes by name.)*
 
 Read that output as a **live attack-surface map**, not an asset-inventory checklist:
 
-1. **`services`** is your verb list -- what DIMSE commands this peer will actually honor (`C-FIND`, `C-GET`, `C-MOVE`, `C-STORE`, worklist, `MPPS`, and right here on Orthanc, `storage_commitment: yes - N-ACTION, N-EVENT-REPORT`).
-2. **Accepted Storage SOP classes + `transfer_syntaxes`** are your file-format and codec fuzzing targets. Every accepted entry is a parser path you can reach over the network. Notice `Encapsulated Document` sitting right in `modalities` above -- `Encapsulated PDF Storage` accepted alongside CT and MR, plus six compressed codec decoders (`Deflated`, `JPEG`, `JPEG 2000`, `RLE`). Nothing about CT acquisition needs PDF parsing, yet the SCP will hand a malformed PDF straight to whatever library it linked -- and when a manufacturer won't eat the V&V cost to re-validate a newer DCMTK build, that library is often years behind. That parser surface is the bridge straight into [DICOM Security 102]({% post_url 2026-04-16-dicom-file-format-security %}).
-3. **`inferred_device_class`** translates the accepted list into operational context so you know what you're touching before you send another packet:
-   - **`PACS/VNA`:** Storage + Q/R + workflow (`Modality-Worklist`, `MPPS`, or `Storage-Commitment`). The archive vault.
-   - **`Archive front-end`:** Storage + Q/R, no workflow plumbing. A departmental cache or research PACS.
-   - **`Modality (or unconfigured SCP)`:** Barely accepts more than Verification; usually the oldest, least-patched box on the VLAN.
-   - **`RIS gateway / worklist broker`:** Modality Worklist without Storage. Schedules and demographics, no pixels.
-   - **`Print server`:** Hardcopy film holdover that has no business answering outside the modality VLAN.
+1. **`Services`** is your verb list -- what DIMSE commands this peer will actually honor (`C-FIND`, `C-GET`, `C-MOVE`, `C-STORE`, Modality Worklist, `MPPS`, and right here on Orthanc, `Storage Commitment: N-ACTION, N-EVENT-REPORT`).
+2. **`Accepted SOP Classes` + `Transfer Syntaxes`** are your file-format and codec fuzzing targets. Every accepted entry is a parser path you can reach over the network. Expand `Accepted SOP Classes` with `-v` on a box like this and you'll often see `Encapsulated PDF Storage` accepted right alongside CT and MR, paired with compressed codec decoders (`Deflate`, `JPEG`, `JPEG 2000`, `RLE`). Nothing about CT acquisition needs PDF parsing, yet the SCP will hand a malformed PDF straight to whatever library it linked -- and when a manufacturer won't eat the V&V cost to re-validate a newer DCMTK build, that library is often years behind. That parser surface is the bridge straight into [DICOM Security 102]({% post_url 2026-04-16-dicom-file-format-security %}).
+3. **`Security`** summarizes the transport and access posture visible from the association alone -- plaintext vs. TLS (including missing mutual TLS and weak, expired, or self-signed certificates), whether `ANY-SCP` was accepted, and whether Query/Retrieve or Storage was negotiated without authentication.
 
-A few real-world PACS quirks are handled automatically underneath so you don't break live clinical gear or miss half the surface: associations are serialized to one per host at a time, older modalities that choke on a multi-KB proposal automatically step down to smaller 4 KB batches, SCPs that gate only Query/Retrieve behind an AE Title allowlist still get their open Verification/Storage surface mapped (with Q/R flagged as `gated`), and TLS endpoints get checked for missing mutual TLS and weak, expired, or self-signed certificates.
+A few real-world PACS quirks are handled automatically underneath so you don't break live clinical gear or miss half the surface: associations are serialized to one per host at a time, older modalities that choke on a multi-KB proposal automatically step down to smaller 4 KB batches, SCPs that gate only Query/Retrieve behind an AE Title allowlist still get their open Verification/Storage surface mapped (with Q/R flagged as `gated`), and `-sC` reuses `dicom-info`'s cached association for `dicom-ping` so Nmap doesn't burn a second connection.
 
 And keep the pipeline in mind: whatever an SCP accepts on `C-STORE` rarely stops there. `Modality -> PACS/VNA -> AI/ML -> viewer` -- each hop re-parses the object, and none re-authenticates it. The capability map at ingress is the attack surface every downstream parser inherits.
 
@@ -290,13 +265,13 @@ And keep the pipeline in mind: whatever an SCP accepts on `C-STORE` rarely stops
 
 ```bash
 # 1. Discovery + AET check + vendor/version + default standard capability map
-#    (add -sV to auto-detect TLS on 2762 or non-standard ports; use --script=+dicom-info for non-standard ports)
-nmap -sC -sV -p 104,2345,2761,2762,4242,11112 <target>
+#    (port 2762 uses TLS automatically without -sV; add -sV for TLS on non-standard ports, or --script=+dicom-info to force non-standard ports)
+nmap -sC -p 104,2345,2761,2762,4242,11112 <target>
 
 # 2. If the AET gate rejects (or to find role-specific Called AETs)
 nmap -p 104 --script dicom-brute --script-args passdb=aets.txt <target>
 
-# 3. Exhaustive capability & codec map with a known AET (use dicom.tls=true to force TLS)
+# 3. Exhaustive capability & codec map with a known AET (use dicom.tls=true to force TLS on non-standard ports)
 nmap -p 104 --script dicom-info \
   --script-args 'dicom.called_aet=<AET>,dicom-info.probe=full' <target>
 ```
@@ -315,4 +290,4 @@ Even with Nmap's expanded DICOM scripts, gaps remain across the ecosystem:
 
 Those are still open problems, but the baseline recon stack underneath them just got a lot sharper. `dicom-ping` tells you it's DICOM and -- once you read the `AC` -- whose stack is actually on the wire, with an orderly `A-RELEASE` behind it. When you need the full capability, codec, and TLS map, a single `dicom-info` association hands it to you without firing a single DIMSE command.
 
-Scapy + more intrductory DICOM next.
+Scapy + more introductory DICOM next.

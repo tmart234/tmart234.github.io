@@ -1,6 +1,6 @@
-# Tyler's Security Blog
+# Sec Therapy
 
-https://tmart234.GitHub.io 
+https://tmart234.github.io
 
 ## License
 

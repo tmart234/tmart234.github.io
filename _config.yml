@@ -8,8 +8,8 @@ future: true
 
 # Setup
 title:            Sec Therapy
-tagline:          'Medical Device Security, Threat Models & Risk'
-description:      'Unadulterated hot takes on medical device cybersecurity, threat modeling, protocols, and real-world risk.'
+tagline:          'Unadulterated hot takes on medical device cybersecurity and more'
+description:      'Unadulterated hot takes on medical device cybersecurity and more'
 lang:             en_US
 baseurl:          ""
 url:              https://tmart234.github.io

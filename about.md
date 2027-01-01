@@ -2,10 +2,10 @@
 layout: page
 title: About
 permalink: /about/
-description: "About Tyler — writing on medical device cybersecurity, DICOM protocol internals, threat modeling, protocol trust design, and real-world risk."
+description: "About Tyler — working in medical device security since 2019, writing on DICOM internals, threat modeling, protocol trust design, and real-world risk."
 ---
 
-I'm Tyler, a security engineer writing about how real systems fail and how we reason about risk when the stakes aren't purely abstract.
+I'm Tyler, a security engineer who has worked in medical device security since 2019. I write about how real systems fail and how we reason about risk when the stakes aren't purely abstract.
 
 ### What I write about
 

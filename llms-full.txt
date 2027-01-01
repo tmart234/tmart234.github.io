@@ -1,0 +1,24 @@
+---
+layout: null
+permalink: /llms-full.txt
+sitemap: false
+---
+# {{ site.title }} — Full Text Corpus
+
+Site: {{ '/' | absolute_url }}
+Author: {{ site.author.name }} ({{ site.author.url }})
+Index: {{ '/llms.txt' | absolute_url }}
+Generated: {{ site.time | date: "%Y-%m-%d" }}
+{% for post in site.posts %}
+
+================================================================================
+TITLE: {{ post.title }}
+URL: {{ post.url | absolute_url }}
+PUBLISHED: {{ post.date | date: "%Y-%m-%d" }}{% if post.last_modified_at %}
+UPDATED: {{ post.last_modified_at | date: "%Y-%m-%d" }}{% endif %}{% if post.tags.size > 0 %}
+TAGS: {{ post.tags | join: ", " }}{% endif %}{% if post.description %}
+SUMMARY: {{ post.description }}{% endif %}
+================================================================================
+
+{{ post.content | strip_html | replace: '&lt;', '<' | replace: '&gt;', '>' | replace: '&amp;', '&' | replace: '&quot;', '"' | replace: '&#39;', "'" | replace: '&mdash;', '—' | replace: '&ndash;', '–' | replace: '&nbsp;', ' ' | strip }}
+{% endfor %}

@@ -1,1 +1,5 @@
+User-agent: *
+Allow: /
+
+# Search and AI discovery
 Sitemap: https://tmart234.github.io/sitemap.xml

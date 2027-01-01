@@ -7,9 +7,10 @@ paginate: 8
 future: true
 
 # Setup
-title:            Let's Talk About Med-Sec
-tagline:          'Security'
-description:      'unadulterated hot takes on medical device cybersecurity'
+title:            Sec Therapy
+tagline:          'Medical Device Security, Threat Models & Risk'
+description:      'Unadulterated hot takes on medical device cybersecurity, threat modeling, protocols, and real-world risk.'
+lang:             en_US
 baseurl:          ""
 url:              https://tmart234.github.io
 
@@ -17,6 +18,16 @@ author:
   name:           'Tyler'
   url:            https://github.com/tmart234
 
+social:
+  name:           'Tyler'
+  links:
+    - https://github.com/tmart234
+
+defaults:
+  - scope:
+      path: ""
+    values:
+      image: /public/og-default.png
 
 plugins:
   - jekyll-paginate

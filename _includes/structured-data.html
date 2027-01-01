@@ -1,0 +1,64 @@
+{% assign canonical_url = page.url | replace: 'index.html', '' | absolute_url %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Person",
+      "@id": "{{ site.url }}/#author",
+      "name": {{ site.author.name | jsonify }},
+      "url": "{{ site.url }}/about/",
+      "sameAs": {{ site.social.links | default: "" | jsonify }},
+      "knowsAbout": [
+        "Medical Device Cybersecurity",
+        "DICOM Security",
+        "Threat Modeling",
+        "Cybersecurity Risk Management",
+        "Protocol Security",
+        "OT Security"
+      ]
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "{{ canonical_url }}#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Home",
+          "item": "{{ site.url }}/"
+        }{% if page.url != '/' and page.url != '/index.html' %},
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": {{ page.title | default: site.title | jsonify }},
+          "item": {{ canonical_url | jsonify }}
+        }{% endif %}
+      ]
+    }{% if page.layout == "post" %},
+    {
+      "@type": "TechArticle",
+      "@id": "{{ canonical_url }}#article",
+      "headline": {{ page.title | jsonify }},
+      "description": {{ page.description | default: page.excerpt | strip_html | normalize_whitespace | truncate: 160 | jsonify }},
+      "url": {{ canonical_url | jsonify }},
+      "mainEntityOfPage": {
+        "@type": "WebPage",
+        "@id": {{ canonical_url | jsonify }}
+      },
+      "datePublished": {{ page.date | date_to_xmlschema | jsonify }},
+      "dateModified": {{ page.last_modified_at | default: page.date | date_to_xmlschema | jsonify }},
+      "author": {
+        "@id": "{{ site.url }}/#author"
+      },
+      "publisher": {
+        "@id": "{{ site.url }}/#author"
+      },
+      "inLanguage": "en-US",
+      "wordCount": {{ page.content | number_of_words }}{% if page.tags.size > 0 %},
+      "keywords": {{ page.tags | join: ", " | jsonify }}{% endif %}{% if page.image %},
+      "image": {{ page.image | absolute_url | jsonify }}{% endif %}
+    }{% endif %}
+  ]
+}
+</script>

@@ -2,22 +2,34 @@
 layout: default
 ---
 
-<div class="post">
-  <h1 class="post-title">{{ page.title }}</h1>
-  <span class="post-date">{{ page.date | date_to_string }}</span>
+<article class="post">
+  <header>
+    <h1 class="post-title">{{ page.title }}</h1>
+    <div class="post-date">
+      <time datetime="{{ page.date | date_to_xmlschema }}">{{ page.date | date_to_string }}</time>
+      {% if page.last_modified_at %}
+        {% assign pub_day = page.date | date: "%Y-%m-%d" %}
+        {% assign mod_day = page.last_modified_at | date: "%Y-%m-%d" %}
+        {% if mod_day != pub_day %}
+          <span class="post-updated">&middot; Updated <time datetime="{{ page.last_modified_at | date_to_xmlschema }}">{{ page.last_modified_at | date_to_string }}</time></span>
+        {% endif %}
+      {% endif %}
+    </div>
+  </header>
+
   {{ content }}
 
   {% if page.tags.size > 0 %}
-  <div class="post-tags">
+  <footer class="post-tags">
     {% for tag in page.tags %}
       <a class="post-tag" href="{{ site.baseurl }}/tags/#{{ tag | slugify }}">{{ tag }}</a>
     {% endfor %}
-  </div>
+  </footer>
   {% endif %}
-</div>
+</article>
 
 
-<div class="comments">
+<section class="comments" aria-label="Comments">
   <h2>Comments</h2>
   <script src="https://giscus.app/client.js"
           data-repo="{{ site.giscus.repo }}"
@@ -34,32 +46,62 @@ layout: default
           crossorigin="anonymous"
           async>
   </script>
-</div>
+</section>
 
-<div class="pagination">
-  {% if paginator.next_page %}
-    <a class="pagination-item older" href="/{{ site.baseurl }}page{{paginator.next_page}}">Older</a>
+<nav class="pagination post-nav" aria-label="Post navigation">
+  {% if page.previous %}
+    <a class="pagination-item older" href="{{ page.previous.url | relative_url }}" rel="prev">&larr; {{ page.previous.title }}</a>
   {% else %}
-    <span class="pagination-item older">Older</span>
+    <span class="pagination-item older">Oldest post</span>
   {% endif %}
-  {% if paginator.previous_page %}
-    {% if paginator.page == 2 %}
-      <a class="pagination-item newer" href="/{{ site.baseurl }}">Newer</a>
-    {% else %}
-      <a class="pagination-item newer" href="/{{ site.baseurl }}page{{paginator.previous_page}}">Newer</a>
-    {% endif %}
+  {% if page.next %}
+    <a class="pagination-item newer" href="{{ page.next.url | relative_url }}" rel="next">{{ page.next.title }} &rarr;</a>
   {% else %}
-    <span class="pagination-item newer">Newer</span>
+    <span class="pagination-item newer">Latest post</span>
   {% endif %}
-</div>
+</nav>
 
-<div class="related">
+{% assign related_limit = 3 %}
+{% assign related_urls = "" | split: "" %}
+{% assign related_posts = "" | split: "" %}
+
+{% if page.tags.size > 0 %}
+  {% for min_matches in (1..4) reversed %}
+    {% for post in site.posts %}
+      {% if related_posts.size >= related_limit %}{% break %}{% endif %}
+      {% if post.url == page.url %}{% continue %}{% endif %}
+      {% if related_urls contains post.url %}{% continue %}{% endif %}
+      {% assign shared = 0 %}
+      {% for tag in post.tags %}
+        {% if page.tags contains tag %}
+          {% assign shared = shared | plus: 1 %}
+        {% endif %}
+      {% endfor %}
+      {% if shared >= min_matches %}
+        {% assign related_posts = related_posts | push: post %}
+        {% assign related_urls = related_urls | push: post.url %}
+      {% endif %}
+    {% endfor %}
+  {% endfor %}
+{% endif %}
+
+{% if related_posts.size < related_limit %}
+  {% for post in site.posts %}
+    {% if related_posts.size >= related_limit %}{% break %}{% endif %}
+    {% if post.url == page.url %}{% continue %}{% endif %}
+    {% if related_urls contains post.url %}{% continue %}{% endif %}
+    {% assign related_posts = related_posts | push: post %}
+    {% assign related_urls = related_urls | push: post.url %}
+  {% endfor %}
+{% endif %}
+
+<aside class="related" aria-label="Related posts">
   <h2>Related Posts</h2>
   <ul class="related-posts">
-    {% for post in site.posts limit:3 %}
+    {% for post in related_posts %}
       <li>
         <h3>
-          <a href="{{ post.url }}">
+          <a href="{{ post.url | relative_url }}">
             {{ post.title }}
             <small>{{ post.date | date_to_string }}</small>
           </a>
@@ -67,4 +109,4 @@ layout: default
       </li>
     {% endfor %}
   </ul>
-</div>
+</aside>

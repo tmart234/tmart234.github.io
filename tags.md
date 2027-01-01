@@ -2,6 +2,7 @@
 layout: page
 title: Tags
 permalink: /tags/
+description: "Browse all posts by topic: medical device cybersecurity, DICOM, threat modeling, risk analysis, protocol design, and river forecasting."
 ---
 
 {% assign sorted_tags = site.tags | sort %}

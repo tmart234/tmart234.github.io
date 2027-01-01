@@ -5,14 +5,14 @@ title: Home
 
 <div class="posts">
   {% for post in paginator.posts %}
-  <div class="post">
-    <h1 class="post-title">
-      <a href="{{ post.url }}">
+  <article class="post">
+    <h2 class="post-title">
+      <a href="{{ post.url | relative_url }}">
         {{ post.title }}
       </a>
-    </h1>
+    </h2>
 
-    <span class="post-date">{{ post.date | date_to_string }}</span>
+    <time class="post-date" datetime="{{ post.date | date_to_xmlschema }}">{{ post.date | date_to_string }}</time>
 
     {% if post.description %}
       <p class="post-description">{{ post.description }}</p>
@@ -27,23 +27,19 @@ title: Home
       {% endfor %}
     </div>
     {% endif %}
-  </div>
+  </article>
   {% endfor %}
 </div>
 
-<div class="pagination">
+<nav class="pagination" aria-label="Pagination">
   {% if paginator.next_page %}
-    <a class="pagination-item older" href="/{{ site.baseurl }}page{{paginator.next_page}}">Older</a>
+    <a class="pagination-item older" href="{{ paginator.next_page_path | relative_url }}" rel="next">Older</a>
   {% else %}
     <span class="pagination-item older">Older</span>
   {% endif %}
   {% if paginator.previous_page %}
-    {% if paginator.page == 2 %}
-      <a class="pagination-item newer" href="/{{ site.baseurl }}">Newer</a>
-    {% else %}
-      <a class="pagination-item newer" href="/{{ site.baseurl }}page{{paginator.previous_page}}">Newer</a>
-    {% endif %}
+    <a class="pagination-item newer" href="{{ paginator.previous_page_path | relative_url }}" rel="prev">Newer</a>
   {% else %}
     <span class="pagination-item newer">Newer</span>
   {% endif %}
-</div>
+</nav>

@@ -10,6 +10,7 @@ future: true
 title:            Let's Talk About Med-Sec
 tagline:          'Security'
 description:      'unadulterated hot takes on medical device cybersecurity'
+lang:             en_US
 baseurl:          ""
 url:              https://tmart234.github.io
 
@@ -17,6 +18,16 @@ author:
   name:           'Tyler'
   url:            https://github.com/tmart234
 
+social:
+  name:           'Tyler'
+  links:
+    - https://github.com/tmart234
+
+defaults:
+  - scope:
+      path: ""
+    values:
+      image: /public/og-default.png
 
 plugins:
   - jekyll-paginate

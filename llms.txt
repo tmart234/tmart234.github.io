@@ -1,0 +1,36 @@
+---
+layout: null
+permalink: /llms.txt
+sitemap: false
+---
+# {{ site.title }}
+
+> Technical security engineering blog by {{ site.author.name }} covering medical device cybersecurity, DICOM wire and file-format internals, threat modeling methodology, cybersecurity risk management, multiplayer protocol trust design, and river hydrology forecasting.
+
+## Site & Author
+
+- [Home]({{ '/' | absolute_url }})
+- [About]({{ '/about/' | absolute_url }}): Author background, domains, and open-source projects
+- [Tags]({{ '/tags/' | absolute_url }}): Posts grouped by topic
+- [GitHub]({{ site.author.url }})
+- [Full Text Corpus (llms-full.txt)]({{ '/llms-full.txt' | absolute_url }}): Complete plain-text export of all posts for LLM indexing
+- [Atom Feed]({{ '/atom.xml' | absolute_url }})
+- [XML Sitemap]({{ '/sitemap.xml' | absolute_url }})
+
+## Core Series
+
+### DICOM Security Series
+- [DICOM 101: Associations and Network Security with Nmap]({{ '/nmap-dicom/' | absolute_url }}): A-ASSOCIATE handshake, auth gaps, software stack fingerprinting, and Nmap discovery.
+- [DICOM Security 102: Inside the File Format]({{ '/dicom-file-format-security/' | absolute_url }}): Part 10 preamble, polyglots, TLV elements, and opt-in integrity.
+- [DICOM Security 103: Inside the C-Operations]({{ '/dicom-c-operations/' | absolute_url }}): DIMSE C-ECHO, C-FIND, C-GET, C-MOVE, and C-STORE wire behavior and failure modes.
+
+### Threat Modeling & Risk
+- [Medical Device Security: The IT vs OT Security Debate]({{ '/medical-device-it-vs-ot-security/' | absolute_url }}): Where IT and OT analogies hold or break for clinical medical devices.
+- [PASTA, Scoring Timing, and the Threat Modeling Infrastructure Nobody Built]({{ '/pasta-attack-trees-and-infrastructure/' | absolute_url }}): Design-time scoring (CVSS vs CWSS vs SSVC) and medical device threat modeling workflows.
+- [Threat Modeling Generation Taxonomy]({{ '/threat-modeling-taxonomy/' | absolute_url }}): How different threat modeling methods abstract reality and generate threats.
+- [Beyond Threat Model Templates]({{ '/beyond-threat-model-templates/' | absolute_url }}): Combining templates, process, and user-needs threat modeling.
+- [Threat Models and Whitewater River Paddling]({{ '/threat-models-and-risk-on-the-river/' | absolute_url }}): Side-by-side comparison of clinical device threat modeling and whitewater risk management.
+
+## All Posts
+{% for post in site.posts %}
+- [{{ post.title }}]({{ post.url | absolute_url }}) ({{ post.date | date: "%Y-%m-%d" }}{% if post.last_modified_at %}, updated {{ post.last_modified_at | date: "%Y-%m-%d" }}{% endif %}): {{ post.description | default: post.excerpt | strip_html | normalize_whitespace | truncate: 220 }}{% if post.tags.size > 0 %} [tags: {{ post.tags | join: ", " }}]{% endif %}{% endfor %}

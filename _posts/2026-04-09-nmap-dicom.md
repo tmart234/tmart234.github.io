@@ -1,15 +1,15 @@
 ---
 layout: post
 title: "DICOM 101: Associations and Network Security with Nmap"
-description: "How DICOM's A-ASSOCIATE handshake exposes auth gaps, software stacks, and attack surface -- and how to map it with Nmap."
+description: "How DICOM's association exposes auth gaps, software stacks, and attack surface. And how to map it with Nmap."
 tags: [dicom, medical-devices, nmap]
 mermaid: true
 last_modified_at: 2026-12-28
 ---
 
-When you scan a hospital network and see port `104` or `4242` open, Nmap's default script sends one DICOM handshake packet, sees a response, and prints `DICOM Service Provider discovered!`. Most pentesters move on.
+When you scan a hospital network and see port `104` open, Nmap's default script sends one DICOM handshake packet, sees a response, and prints `DICOM Service Provider discovered!`. Most pentesters move on.
 
-The question worth asking: what else was sitting inside? How deep does this thing go? And perhaps we could try harder?
+The obvious question worth asking: what else was sitting inside? How deep does this thing go? And perhaps we could try harder?
 
 The `A-ASSOCIATE-AC` (the accept packet in DICOM's session handshake) already tells you who wrote the DICOM stack, often down to the version, and -- if you ask the right way -- every clinical service and file parser the server is willing to expose. No exploit, no PHI queries, and with no extra noise.
 

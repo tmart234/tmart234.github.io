@@ -59,30 +59,31 @@ Yes. But seeing how they fail in practice explains why classic DICOM recon still
 
 **User Identity Negotiation** adds a sub-item (Type `0x58`) inside `A-ASSOCIATE-RQ` that can carry a username, username + passcode, Kerberos ticket, SAML assertion, or JWT. The catch sits in [PS3.7 §D.3.3.7.3](https://dicom.nema.org/medical/dicom/current/output/chtml/part07/sect_D.3.3.7.3.html): if credentials fail, the server sends `A-ASSOCIATE-RJ` with `Result=1` (rejected-permanent), `Source=2` (service-provider), and `Reason=1` (`no-reason-given`). There is no dedicated "bad credentials" Reason code. Spec-compliant stacks separate an AET miss (`Source=1`) from a credential miss (`Source=2`) in that single Source byte, while plenty of real stacks flatten both into `1/1/1`.
 
-**DICOM TLS (PS3.15)** defines solid TLS profiles with mutual authentication. The spec isn't the problem; deployment is. There is no `STARTTLS` upgrade in `A-ASSOCIATE` -- a port speaks either cleartext or TLS, and you find out by probing. In that same Trend Micro scan, only **0.14%** of exposed servers (5 out of 3,627) listened on the designated DICOM TLS port `2762`.
+**DICOM TLS (PS3.15)** defines solid TLS profiles with mutual authentication. Deployment is whee it all falls apart. There is no `STARTTLS` upgrade in `A-ASSOCIATE`. So a port speaks either cleartext or TLS, and you find out by probing. In that same Trend Micro scan, only **0.14%** of exposed servers (5 out of 3,627) listened on the designated DICOM TLS port `2762`.
 
-When encryption *does* show up in hospitals, it usually takes one of three workarounds instead of real mutual DICOM TLS:
+When encryption *does* show up in hospitals, it usually takes one of three workarounds (instead of the spec defined DICOM TLS):
 1. **DICOMweb behind HTTPS** (cloud imaging APIs and modern gateways) -- transport is encrypted, but misconfigured REST auth still exposes PHI.
 2. **Site-to-site VPN with plaintext DIMSE inside** -- the tunnel is encrypted; the DICOM hop inside is wide open.
 3. **Server-auth TLS (or flat-CA mTLS)** -- either the AE Title still stands in for client identity, or every modality shares a hospital-wide CA with no certificate revocation and self-signed vendor defaults.
 
-So on paper, DICOM has real authentication. On the wire, classic deployments still run on AE Titles alone. Kind of like a guest list with no bouncer. When a forged `N-EVENT-REPORT` hits an AET-only peer, nothing logs an auth failure; it just shows up as a broken workflow state, because the session never proved who sent it.
+So on paper, DICOM has real authentication. But on in practice, classic deployments still run on AE Titles enforcement alone. Which is not real authentication. Kind of like a guest list with no bouncer. When a forged `N-EVENT-REPORT` hits an AET-only peer, nothing logs an auth failure; it just shows up as a broken workflow state, because the session never proved who sent it.
 
 ## What Nmap Can Tell You From One Handshake
 
-Nmap has shipped [Paulino Calderon's `dicom` NSE library](https://seclists.org/nmap-dev/2019/q3/6), `dicom-ping`, and `dicom-brute` since 2019, and expanded into a full DICOM suite including `dicom-info`, `dicom-cfind-ls`, `dicom-cmove`, `dicom-get`, and `dicom-web-enum`. This post focuses on discovery (`dicom-ping`) and capability enumeration (`dicom-info`) -- active `C-FIND`, `C-MOVE`, and `C-GET` workflows live in [DICOM Security 103]({% post_url 2026-12-24-dicom-c-operations %}).
+Nmap has shipped [Paulino Calderon's `dicom` NSE library](https://seclists.org/nmap-dev/2019/q3/6), `dicom-ping`, and `dicom-brute` since 2019, and expanded into a full DICOM suite in 2026. Including `dicom-info`, `dicom-cfind-ls`, `dicom-cmove`, `dicom-get`, and `dicom-web-enum`. This post focuses on discovery (`dicom-ping`) and capability enumeration (`dicom-info`). Active `C-FIND`, `C-MOVE`, and `C-GET` workflows live in [DICOM Security 103]({% post_url 2026-12-24-dicom-c-operations %}).
 
 Let's walk through the recon steps in the order that you actually run them, and watch how each step answers questions left open by the last one.
 
 ### Step 1: Is it actually DICOM? (`dicom-ping`)
+First you can do a typical port scan only targeting 104:
 
 ```bash
 nmap -sS -p 104 <target>
 ```
 
-A raw SYN scan tells you port `104` is open, which tells you almost nothing. Could be DICOM. Could be an SSH daemon someone bound to `104` by mistake. It's like confirming a building has a door. Congratulations.
+The raw SYN scan confirms port `104` is open, which tells you almost nothing. Could be DICOM. Could be an SSH daemon someone bound to `104`. It's like confirming a building has a door. Congratulations.
 
-Adding `-sC` pulls in both `dicom-ping` and `dicom-info` automatically across the standard DICOM ports (`104`, `2345`, `2761`, `2762`, `4242`, `11112`) -- avoid `-A` on hospital networks unless you actually want OS detection, version probes, and traceroute hitting sensitive modalities. To run just the discovery probe first:
+Adding scripts (`-sC`) pulls in both `dicom-ping` and `dicom-info` automatically across the standard DICOM ports (`104`, `2345`, `2761`, `2762`, `4242`, `11112`). Tip: avoid `-A` on hospital networks unless you actually want OS detection, version probes, and traceroute hitting sensitive modalities. To run just the discovery probe first:
 
 ```bash
 nmap -p 4242 --script dicom-ping <target>

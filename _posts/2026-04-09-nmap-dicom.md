@@ -7,17 +7,17 @@ mermaid: true
 last_modified_at: 2026-12-28
 ---
 
-When you scan a hospital network and see port `104` open, Nmap's default script sends one DICOM handshake packet, sees a response, and prints `DICOM Service Provider discovered!`. Most pentesters move on.
+Scan a hospital network and you might see port `104` open. Nmap's default script sends one DICOM handshake packet, sees a response, and prints `DICOM Service Provider discovered!`. But most pentesters move on.
 
-The obvious question worth asking: what else was sitting inside? How deep does this thing go? And perhaps we could try harder?
+The obvious question worth asking: what else was sitting inside? How deep does this DICOM thing go? And perhaps we could "try harder" to go deeper into the rabbit hole?
 
-The `A-ASSOCIATE-AC` (the accept packet in DICOM's session handshake) already tells you who wrote the DICOM stack, often down to the version, and -- if you ask the right way -- every clinical service and file parser the server is willing to expose. No exploit, no PHI queries, and with no extra noise.
+My initial work was inspired by noticing the accept packet in DICOM's association (A-ASSOCIATE-AC) also tells you who wrote the DICOM stack, + the version, + every clinical service and file parser the server is willing to expose. All inteneded by the protocol's design.
 
-This post is about the association handshake and how to read it with Nmap. DICOM file-format attacks live in [DICOM Security 102]({% post_url 2026-04-16-dicom-file-format-security %}), and the active DIMSE C-operations (`C-ECHO`, `C-STORE`, `C-FIND`, `C-GET`, `C-MOVE`) get their own deep dive in [DICOM Security 103]({% post_url 2026-12-24-dicom-c-operations %}).
+This post is all about DICOM network security, a deep dive into the association, and how it's interpreted with Nmap. DICOM file-format attacks live in [DICOM Security 102]({% post_url 2026-04-16-dicom-file-format-security %}), and the active DIMSE C-operations (`C-ECHO`, `C-STORE`, `C-FIND`, `C-GET`, `C-MOVE`) get their own deep dive in [DICOM Security 103]({% post_url 2026-12-24-dicom-c-operations %}).
 
 ## How a DICOM Conversation Actually Starts
 
-Before any patient record or CT slice moves across a network, two DICOM peers have to agree on ground rules. DICOM calls the client an **SCU** (Service Class User) and the server an **SCP** (Service Class Provider). The same physical box routinely plays both roles -- a CT scanner acts as an SCU when pushing images to a PACS (Picture Archiving and Communication System), and as an SCP when a workstation queries it.
+Before any patient record or CT slice moves across a network, two DICOM peers have to agree on ground rules. DICOM calls the client an **SCU** (Service Class User) and the server an **SCP** (Service Class Provider). The same physical box can play both roles. For example, a CT scanner can act as an SCU when pushing images to a PACS (Picture Archiving and Communication System), and as an SCP when a workstation queries it.
 
 Every classic DICOM session starts with a TCP handshake followed by an **`A-ASSOCIATE`** negotiation. Let's focus on what happens inside that classic DICOM handshake.
 
@@ -38,7 +38,7 @@ Why does that matter at the handshake? Because once an association is open, DICO
 
 If an association unlocks functionality (queries, uploads, and workflow changes) then what stops hosts on the network from talking to a PACS?
 
-In classic DICOM, the default gate is an **AE Title** (Application Entity Title) -- a plain 16-byte string sent in the `A-ASSOCIATE-RQ` header. There is no password, no token, and no cryptographic proof attached to it.
+In classic DICOM, the default gate is an **AE Title** (Application Entity Title): a plain 16-byte string sent in the `A-ASSOCIATE-RQ` header. There is no password, no token, and no cryptographic proof attached to it.
 
 Think about what happens when that's your only access control and vendors ship it wide open. [Trend Micro's late-2025 Shodan scan](https://www.trendaisecurity.com/en-us/resources-insights/research/a-hidden-vulnerability-in-healthcare-exposed-dicom-servers-and-the-risk-to-patient-data) of 3,627 internet-exposed DICOM servers found **99.56%** accepted `ANY-SCP` (the wildcard AET meaning "any caller"). The insecure default is the deployed default.
 
@@ -49,7 +49,7 @@ Under the hood, `A-ASSOCIATE` enforces two separate gates:
 | **Called AE Title** | *Can you talk to me?* | `ANY-SCP` wildcard accepts every caller |
 | **Abstract Syntax / SOP Class UID** | *What operations will I accept from you?* | `C-STORE` or `C-MOVE` left open on a role that only needs `C-FIND` |
 
-When a server accepts `ANY-SCP`, that gate vanishes, leaving only a mostly guessable check of whatever operations/roles the server accepts. What you negotiate for is what is on that association (become immediately callable; covered in [DICOM Security 103]({% post_url 2026-12-24-dicom-c-operations %})).
+When a server accepts `ANY-SCP` (wildcard), that gate vanishes, leaving only a guessable check of whatever operations/roles the server accepts. What you negotiate for is what is on that association (become immediately callable; covered in [DICOM Security 103]({% post_url 2026-12-24-dicom-c-operations %})).
 
 Even when a site *does* turn off `ANY-SCP`, one physical box typically registers multiple AE Titles. Such as one for Storage, one for Worklist, another for Print... each with different permissions. Naming conventions like `MR_ER_3`, `PR-ct5_SCU`, or `WORKLIST_PROD` are predictable enough that wordlists work. The key takeaway: associations are per ae title which have **one or more of its roles**. Enumerate each AET separately, because their allowed services won't match.
 
